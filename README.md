@@ -29,15 +29,18 @@ Tailscale SSH check approvals and temporary root grants.
 
 ## Security model
 
-- **No built-in login or session cookies:** `headpit` expects a reverse proxy (such as nginx with
-  Authelia forward authentication) to authenticate every request and set `Remote-User`. Requests
-  without that header receive `403 Forbidden`.
+- **No built-in login or session cookies:** `headpit` expects a reverse proxy or an
+  authentication front-end ([below](#authentication)) to authenticate every request and name the
+  person in a header. Requests without that header receive `403 Forbidden`.
 - **Only the proxy names the person:** whoever reaches `headpit` could set `Remote-User`, so it
   listens where only the proxy connects. Best is a socket of systemd's that only nginx's group may
   use (`listen: systemd`, [examples/headpit.socket](examples/headpit.socket)); else loopback. A
   TCP address beyond loopback (a container) needs `auth.trusted_proxies`, the proxy's addresses;
   other senders' headers are ignored. `auth.dev_user` (a person for requests without the header,
   for development) works only on a loopback address.
+- **Who may use it, checked again:** with `auth.required_groups` or `auth.required_users`, only a
+  person in one of those groups or named in the list gets in, also when the proxy's rule lets more
+  people through.
 - **CSRF protection:** every `POST` checks `Origin` (or `Referer`) against `public_url`.
 - **Strict headers:** sends `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and a strict `Content-Security-Policy`
@@ -57,6 +60,10 @@ See [examples/headpit.yml](examples/headpit.yml) and [examples/headpit.service](
 | `public_url`             | `HEADPIT_PUBLIC_URL`            | Public origin used for `Origin` CSRF checks               |
 | `auth.user_header`       | `HEADPIT_USER_HEADER`           | Trusted proxy header naming the admin (`Remote-User`)     |
 | `auth.trusted_proxies`   | `HEADPIT_TRUSTED_PROXIES`       | Proxy addresses or CIDRs, for a non-loopback TCP listen   |
+| `auth.groups_header`     | `HEADPIT_GROUPS_HEADER`         | Header with the person's groups (`Remote-Groups`)         |
+| `auth.groups_separator`  | `HEADPIT_GROUPS_SEPARATOR`      | Separator in the groups header (`,`; Authentik: `\|`)     |
+| `auth.required_groups`   | `HEADPIT_REQUIRED_GROUPS`       | Groups that may use headpit (any one; default: no check)  |
+| `auth.required_users`    | `HEADPIT_REQUIRED_USERS`        | People who may use headpit, besides those groups          |
 | `headscale.url`          | `HEADPIT_HEADSCALE_URL`         | Headscale API URL (`http://127.0.0.1:8380`)               |
 | `headscale.api_key_file` | `HEADPIT_API_KEY_FILE`          | Path to Headscale API key (or `CREDENTIALS_DIRECTORY`)    |
 | `headscale.config_file`  | `HEADPIT_HEADSCALE_CONFIG_FILE` | Optional read-only Headscale `config.yaml`                |
@@ -65,6 +72,50 @@ See [examples/headpit.yml](examples/headpit.yml) and [examples/headpit.service](
 | `ssh.decisions_file`     | `HEADPIT_DECISIONS_FILE`        | Optional file keeping decisions across restarts           |
 | `grants.dir`             | `HEADPIT_GRANTS_DIR`            | Optional directory for `<host>.json` root grants          |
 | `grants.settings_file`   | `HEADPIT_GRANTS_SETTINGS_FILE`  | Optional `policy-settings.json` (`hosts`, `max_minutes`)  |
+
+## Authentication
+
+headpit has no login of its own: it takes the person from a header that an authenticating proxy
+sets, and optionally their groups from another. Any proxy that authenticates every request and
+overwrites those headers works; these are the settings for common ones.
+
+| Proxy                                  | `user_header`          | `groups_header`      | `groups_separator` |
+| -------------------------------------- | ---------------------- | -------------------- | ------------------ |
+| Authelia (nginx `auth_request`, Caddy) | `Remote-User`          | `Remote-Groups`      | `,`                |
+| Authentik (proxy outpost)              | `X-authentik-username` | `X-authentik-groups` | `\|`               |
+| oauth2-proxy (`--pass-user-headers`)   | `X-Forwarded-User`     | `X-Forwarded-Groups` | `,`                |
+| Tailscale Serve                        | `Tailscale-User-Login` | (none)               |                    |
+
+- **The proxy must set the headers on every request**, replacing what the visitor sent; with
+  nginx's `auth_request`, take them from the authentication answer (`auth_request_set`) and
+  `proxy_set_header` them. A header the proxy does not set is the visitor's to forge.
+- **Who may use headpit** is the proxy's rule first. `auth.required_groups` (any one of them) and
+  `auth.required_users` repeat the check inside headpit, so a wider rule at the proxy does not open
+  it. A proxy that names no groups (Tailscale Serve) uses `required_users`.
+- **A group header sent once per group** (as oauth2-proxy can) is read in full, as is one header
+  with a separator.
+- A proxy that sends a signed token instead (Cloudflare Access, Pomerium's JWT) needs a proxy in
+  front that turns it into headers: headpit does not verify tokens.
+
+Example for Authelia behind nginx:
+
+```nginx
+location ^~ /admin {
+  auth_request /internal/authelia/authz;
+  auth_request_set $user $upstream_http_remote_user;
+  auth_request_set $groups $upstream_http_remote_groups;
+  proxy_set_header Remote-User $user;
+  proxy_set_header Remote-Groups $groups;
+  proxy_pass http://unix:/run/headpit.sock:;
+}
+```
+
+```yaml
+auth:
+  user_header: Remote-User
+  groups_header: Remote-Groups
+  required_groups: [admins]
+```
 
 ## Running
 

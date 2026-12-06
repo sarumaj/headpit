@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -227,12 +228,47 @@ func (s *Server) person(r *http.Request) string {
 		return ""
 	}
 	if v := strings.TrimSpace(r.Header.Get(s.cfg.Auth.UserHeader)); v != "" {
+		if !s.admitted(v, r) {
+			return ""
+		}
 		return v
 	}
 	if s.cfg.Auth.DevUser != "" {
 		return s.cfg.Auth.DevUser
 	}
 	return ""
+}
+
+// admitted reports whether the person may use headpit: named in auth.required_users or in
+// one of auth.required_groups (always, when neither is set).
+func (s *Server) admitted(person string, r *http.Request) bool {
+	a := s.cfg.Auth
+	if len(a.RequiredGroups) == 0 && len(a.RequiredUsers) == 0 {
+		return true
+	}
+	if slices.Contains(a.RequiredUsers, person) {
+		return true
+	}
+	for _, g := range s.groups(r) {
+		if slices.Contains(a.RequiredGroups, g) {
+			return true
+		}
+	}
+	return false
+}
+
+// groups returns the person's groups from the groups header, which a proxy sends once with a
+// separator or once per group.
+func (s *Server) groups(r *http.Request) []string {
+	var out []string
+	for _, v := range r.Header.Values(s.cfg.Auth.GroupsHeader) {
+		for _, g := range strings.Split(v, s.cfg.Auth.GroupsSeparator) {
+			if g = strings.TrimSpace(g); g != "" {
+				out = append(out, g)
+			}
+		}
+	}
+	return out
 }
 
 // fromTrustedProxy reports whether the request came from a proxy whose identity header counts.
@@ -257,7 +293,12 @@ func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.person(r) == "" {
 			w.Header().Set("Cache-Control", "no-store")
-			http.Error(w, "Only through the reverse proxy, signed in.", http.StatusForbidden)
+			msg := "Only through the reverse proxy, signed in."
+			if user := strings.TrimSpace(r.Header.Get(s.cfg.Auth.UserHeader)); user != "" && s.fromTrustedProxy(r) &&
+				!s.admitted(user, r) {
+				msg = "Signed in, but not one of the people or groups that may use headpit."
+			}
+			http.Error(w, msg, http.StatusForbidden)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")

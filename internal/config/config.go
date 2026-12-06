@@ -41,6 +41,17 @@ type AuthConfig struct {
 	// listener on anything but loopback needs them: else anyone who reaches it could name
 	// themselves in the header.
 	TrustedProxies []string `yaml:"trusted_proxies"`
+	// GroupsHeader names the person's groups (Authelia's Remote-Groups, Authentik's
+	// X-authentik-groups, oauth2-proxy's X-Forwarded-Groups), in one header or repeated.
+	GroupsHeader string `yaml:"groups_header"`
+	// GroupsSeparator splits a groups header: "," for most proxies, "|" for Authentik.
+	GroupsSeparator string `yaml:"groups_separator"`
+	// RequiredGroups and RequiredUsers, when either is set, admit only a person named in
+	// RequiredUsers or in one of RequiredGroups; else the proxy decides alone. A check of
+	// headpit's own behind the proxy's: a rule there that lets more people through does not
+	// open headpit to them. RequiredUsers serves a proxy that names no groups.
+	RequiredGroups []string `yaml:"required_groups"`
+	RequiredUsers  []string `yaml:"required_users"`
 }
 
 // HeadscaleConfig holds connection and read-only file settings for Headscale.
@@ -72,7 +83,9 @@ func Default() Config {
 		Listen:   "127.0.0.1:3380",
 		BasePath: "/admin",
 		Auth: AuthConfig{
-			UserHeader: "Remote-User",
+			UserHeader:      "Remote-User",
+			GroupsHeader:    "Remote-Groups",
+			GroupsSeparator: ",",
 		},
 		Headscale: HeadscaleConfig{
 			URL:     "http://127.0.0.1:8380",
@@ -121,6 +134,16 @@ func applyEnv(cfg *Config) error {
 	}
 	setStr("HEADPIT_PUBLIC_URL", &cfg.PublicURL)
 	setStr("HEADPIT_USER_HEADER", &cfg.Auth.UserHeader)
+	setStr("HEADPIT_GROUPS_HEADER", &cfg.Auth.GroupsHeader)
+	if v, ok := os.LookupEnv("HEADPIT_GROUPS_SEPARATOR"); ok && v != "" {
+		cfg.Auth.GroupsSeparator = v
+	}
+	if v := os.Getenv("HEADPIT_REQUIRED_GROUPS"); v != "" {
+		cfg.Auth.RequiredGroups = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })
+	}
+	if v := os.Getenv("HEADPIT_REQUIRED_USERS"); v != "" {
+		cfg.Auth.RequiredUsers = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })
+	}
 	setStr("HEADPIT_DEV_USER", &cfg.Auth.DevUser)
 	setStr("HEADPIT_HEADSCALE_URL", &cfg.Headscale.URL)
 	setStr("HEADPIT_API_KEY_FILE", &cfg.Headscale.APIKeyFile)
@@ -156,6 +179,12 @@ func (c *Config) normalize() {
 	if c.Auth.UserHeader == "" {
 		c.Auth.UserHeader = "Remote-User"
 	}
+	if c.Auth.GroupsHeader == "" {
+		c.Auth.GroupsHeader = "Remote-Groups"
+	}
+	if c.Auth.GroupsSeparator == "" {
+		c.Auth.GroupsSeparator = ","
+	}
 	// Resolve relative APIKeyFile against systemd's CREDENTIALS_DIRECTORY when set.
 	if c.Headscale.APIKeyFile != "" && !filepath.IsAbs(c.Headscale.APIKeyFile) {
 		if credDir := os.Getenv("CREDENTIALS_DIRECTORY"); credDir != "" {
@@ -169,6 +198,16 @@ func (c Config) Validate() error {
 	var errs []error
 	if strings.TrimSpace(c.Listen) == "" {
 		errs = append(errs, errors.New("listen must not be empty"))
+	}
+	for _, g := range c.Auth.RequiredGroups {
+		if strings.TrimSpace(g) == "" || strings.Contains(g, c.Auth.GroupsSeparator) {
+			errs = append(errs, fmt.Errorf("auth.required_groups: %q is not a group name", g))
+		}
+	}
+	for _, u := range c.Auth.RequiredUsers {
+		if strings.TrimSpace(u) == "" {
+			errs = append(errs, errors.New("auth.required_users: an empty name"))
+		}
 	}
 	if _, err := c.TrustedNets(); err != nil {
 		errs = append(errs, err)

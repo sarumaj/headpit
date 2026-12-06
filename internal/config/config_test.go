@@ -148,3 +148,19 @@ func TestListenerTrust(t *testing.T) {
 		t.Fatalf("TrustedNets = %v, %v", nets, err)
 	}
 }
+
+func TestRequiredGroupsFromEnv(t *testing.T) {
+	t.Setenv("HEADPIT_API_KEY_FILE", "/tmp/some-key")
+	t.Setenv("HEADPIT_REQUIRED_GROUPS", "admins, maintainers")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Auth.RequiredGroups) != 2 || cfg.Auth.RequiredGroups[1] != "maintainers" || cfg.Auth.GroupsHeader != "Remote-Groups" {
+		t.Errorf("auth = %+v", cfg.Auth)
+	}
+	cfg.Auth.RequiredGroups = []string{" "}
+	if err := cfg.Validate(); err == nil {
+		t.Error("an empty group name must be refused")
+	}
+}
