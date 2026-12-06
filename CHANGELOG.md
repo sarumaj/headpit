@@ -12,8 +12,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   to the proxy's group (`examples/headpit.socket`).
 - `auth.trusted_proxies`: the identity header counts only from these addresses; a TCP listener
   beyond loopback needs them.
-- `auth.required_groups`: only a person in one of these groups (the proxy's `Remote-Groups`)
-  gets in, a check of headpit's own behind the proxy's.
+- `auth.required_groups` and `auth.required_users`: only a person in one of these groups or
+  named in the list gets in, a check of headpit's own behind the proxy's. `auth.groups_header`
+  and `auth.groups_separator` fit other proxies than Authelia (Authentik's `|`, a repeated
+  header as oauth2-proxy sends); the README shows the settings for several proxies.
 - `ssh.decisions_file` keeps approvals and refusals across restarts, so a decided session no
   longer shows as waiting again.
 - Waiting sessions name the person whose device asks; on a phone they are cards with the
@@ -31,7 +33,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Tagged devices show as tagged, not as the user `tagged-devices`; the registration method
   reads as words; *Disable expiry* only shows when the key expires.
 - An invalid `HEADPIT_PENDING_WINDOW` is an error instead of being ignored.
-- The release's image job reads the private repository with the job's token.
+- The release's image job checks out with the job's token, so it also works for a private
+  repository.
 
 ## 0.1.0 (2026-12-06)
 

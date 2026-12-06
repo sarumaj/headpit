@@ -61,7 +61,7 @@ jobs:
       - name: Check out the tag
         run: |
           git init -q . && git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
-          # The repository is private: the job's token reads it.
+          # With the job's token, the checkout works for a private repository too.
           auth=$(printf 'ci:%s' "${{ github.token }}" | base64 -w0)
           git -c http.extraHeader="Authorization: Basic $auth" fetch -q --depth 1 origin "refs/tags/$TAG:refs/tags/$TAG"
           git checkout -q "refs/tags/$TAG"

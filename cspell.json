@@ -3,6 +3,8 @@
   "language": "en,en-GB",
   "words": [
     "Authelia",
+    "authentik",
+    "Authentik",
     "authreq",
     "ciepiela",
     "cspell",
@@ -15,6 +17,7 @@
     "Headplane",
     "headplane",
     "Headscale",
+    "Pomerium",
     "headscale",
     "headpit",
     "Headpit",

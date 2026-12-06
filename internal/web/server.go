@@ -228,7 +228,7 @@ func (s *Server) person(r *http.Request) string {
 		return ""
 	}
 	if v := strings.TrimSpace(r.Header.Get(s.cfg.Auth.UserHeader)); v != "" {
-		if !s.inRequiredGroup(r) {
+		if !s.admitted(v, r) {
 			return ""
 		}
 		return v
@@ -239,18 +239,36 @@ func (s *Server) person(r *http.Request) string {
 	return ""
 }
 
-// inRequiredGroup reports whether the person is in one of auth.required_groups (true when
-// none are required).
-func (s *Server) inRequiredGroup(r *http.Request) bool {
-	if len(s.cfg.Auth.RequiredGroups) == 0 {
+// admitted reports whether the person may use headpit: named in auth.required_users or in
+// one of auth.required_groups (always, when neither is set).
+func (s *Server) admitted(person string, r *http.Request) bool {
+	a := s.cfg.Auth
+	if len(a.RequiredGroups) == 0 && len(a.RequiredUsers) == 0 {
 		return true
 	}
-	for _, g := range strings.Split(r.Header.Get(s.cfg.Auth.GroupsHeader), ",") {
-		if slices.Contains(s.cfg.Auth.RequiredGroups, strings.TrimSpace(g)) {
+	if slices.Contains(a.RequiredUsers, person) {
+		return true
+	}
+	for _, g := range s.groups(r) {
+		if slices.Contains(a.RequiredGroups, g) {
 			return true
 		}
 	}
 	return false
+}
+
+// groups returns the person's groups from the groups header, which a proxy sends once with a
+// separator or once per group.
+func (s *Server) groups(r *http.Request) []string {
+	var out []string
+	for _, v := range r.Header.Values(s.cfg.Auth.GroupsHeader) {
+		for _, g := range strings.Split(v, s.cfg.Auth.GroupsSeparator) {
+			if g = strings.TrimSpace(g); g != "" {
+				out = append(out, g)
+			}
+		}
+	}
+	return out
 }
 
 // fromTrustedProxy reports whether the request came from a proxy whose identity header counts.
@@ -276,9 +294,9 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		if s.person(r) == "" {
 			w.Header().Set("Cache-Control", "no-store")
 			msg := "Only through the reverse proxy, signed in."
-			if r.Header.Get(s.cfg.Auth.UserHeader) != "" && !s.inRequiredGroup(r) {
-				msg = "Signed in, but not in a group that may use headpit (" +
-					strings.Join(s.cfg.Auth.RequiredGroups, ", ") + ")."
+			if user := strings.TrimSpace(r.Header.Get(s.cfg.Auth.UserHeader)); user != "" && s.fromTrustedProxy(r) &&
+				!s.admitted(user, r) {
+				msg = "Signed in, but not one of the people or groups that may use headpit."
 			}
 			http.Error(w, msg, http.StatusForbidden)
 			return

@@ -526,7 +526,50 @@ func TestRequiredGroups(t *testing.T) {
 	req.Header.Set("Origin", "https://mesh.example.org")
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "admins") {
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "not one of") {
 		t.Errorf("grant without the group = %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestOtherProxiesHeaders(t *testing.T) {
+	get := func(srv *Server, headers http.Header) int {
+		req := httptest.NewRequest(http.MethodGet, "/admin/nodes", nil)
+		req.Header = headers
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	// Authentik: its own header names, groups separated by "|".
+	srv, _ := newTestServer(t, "file")
+	srv.cfg.Auth.UserHeader = "X-authentik-username"
+	srv.cfg.Auth.GroupsHeader = "X-authentik-groups"
+	srv.cfg.Auth.GroupsSeparator = "|"
+	srv.cfg.Auth.RequiredGroups = []string{"admins"}
+	if code := get(srv, http.Header{"X-Authentik-Username": {"anna"}, "X-Authentik-Groups": {"family|admins"}}); code != http.StatusOK {
+		t.Errorf("Authentik with admins = %d, want 200", code)
+	}
+	if code := get(srv, http.Header{"X-Authentik-Username": {"anna"}, "X-Authentik-Groups": {"family,admins"}}); code != http.StatusForbidden {
+		t.Errorf("Authentik with a comma = %d, want 403", code)
+	}
+
+	// oauth2-proxy may repeat the header, one group each.
+	srv, _ = newTestServer(t, "file")
+	srv.cfg.Auth.UserHeader = "X-Forwarded-User"
+	srv.cfg.Auth.GroupsHeader = "X-Forwarded-Groups"
+	srv.cfg.Auth.RequiredGroups = []string{"admins"}
+	if code := get(srv, http.Header{"X-Forwarded-User": {"anna"}, "X-Forwarded-Groups": {"family", "admins"}}); code != http.StatusOK {
+		t.Errorf("repeated groups header = %d, want 200", code)
+	}
+
+	// Tailscale Serve names the person and no groups: a list of people.
+	srv, _ = newTestServer(t, "file")
+	srv.cfg.Auth.UserHeader = "Tailscale-User-Login"
+	srv.cfg.Auth.RequiredUsers = []string{"anna@example.org"}
+	if code := get(srv, http.Header{"Tailscale-User-Login": {"anna@example.org"}}); code != http.StatusOK {
+		t.Errorf("listed person = %d, want 200", code)
+	}
+	if code := get(srv, http.Header{"Tailscale-User-Login": {"ben@example.org"}}); code != http.StatusForbidden {
+		t.Errorf("unlisted person = %d, want 403", code)
 	}
 }
