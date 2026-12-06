@@ -4,7 +4,10 @@
 package pending
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -54,6 +57,9 @@ type Tracker struct {
 	mu      sync.RWMutex
 	decided map[string]Decision
 	recent  []Decision
+	// stateFile keeps the decisions across restarts (Headscale's log names no decision): else
+	// a session decided before a restart would wait again for the rest of the window.
+	stateFile string
 }
 
 // NewTracker constructs a pending SSH approval tracker.
@@ -66,6 +72,61 @@ func NewTracker(path string, window time.Duration) *Tracker {
 		window:  window,
 		decided: make(map[string]Decision),
 	}
+}
+
+// Persist loads the decisions kept in file and keeps each new one there.
+func (t *Tracker) Persist(file string, now time.Time) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.stateFile = file
+	data, err := os.ReadFile(file)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read decisions: %w", err)
+	}
+	var saved []Decision
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return fmt.Errorf("parse decisions %s: %w", file, err)
+	}
+	cutoff := now.Add(-decisionRetention)
+	for _, d := range saved {
+		if d.At.Before(cutoff) || !AuthIDPattern.MatchString(d.ID) {
+			continue
+		}
+		t.decided[d.ID] = d
+		t.recent = append(t.recent, d)
+	}
+	sort.Slice(t.recent, func(i, j int) bool { return t.recent[i].At.After(t.recent[j].At) })
+	if len(t.recent) > maxRecentDecisions {
+		t.recent = t.recent[:maxRecentDecisions]
+	}
+	return nil
+}
+
+// save writes the recent decisions to the state file (atomically); t.mu is held.
+func (t *Tracker) save() error {
+	if t.stateFile == "" {
+		return nil
+	}
+	data, err := json.Marshal(t.recent)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(t.stateFile), ".decisions-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), t.stateFile)
 }
 
 // Enabled reports whether a pending log file is configured.
@@ -136,8 +197,9 @@ func (t *Tracker) Parse(text string, now time.Time) []Request {
 	return out
 }
 
-// Record marks an auth ID as decided so it leaves the pending list immediately.
-func (t *Tracker) Record(d Decision) {
+// Record marks an auth ID as decided so it leaves the pending list immediately; an error
+// means only that the decision may show as waiting again after a restart.
+func (t *Tracker) Record(d Decision) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if d.At.IsZero() {
@@ -154,6 +216,7 @@ func (t *Tracker) Record(d Decision) {
 			delete(t.decided, id)
 		}
 	}
+	return t.save()
 }
 
 // Recent returns the most recent decisions made since startup, newest first.

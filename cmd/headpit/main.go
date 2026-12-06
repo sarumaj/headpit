@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -95,11 +96,21 @@ func runServe(args []string) int {
 
 	hs := headscale.NewClient(cfg.Headscale.URL, cfg.Headscale.APIKeyFile, cfg.Headscale.Timeout)
 	pend := pending.NewTracker(cfg.SSH.PendingFile, cfg.SSH.PendingWindow)
+	if cfg.SSH.DecisionsFile != "" {
+		if err := pend.Persist(cfg.SSH.DecisionsFile, time.Now()); err != nil {
+			logger.Warn("decisions before this start are forgotten", "err", err)
+		}
+	}
 	gr := grants.NewStore(cfg.Grants.Dir, cfg.Grants.SettingsFile)
 	srv, err := web.New(cfg, hs, pend, gr, version, logger)
 	if err != nil {
 		logger.Error("init web server", "err", err)
 		return 1
+	}
+
+	if cfg.Auth.DevUser != "" {
+		logger.Warn("auth.dev_user is set: every request without the identity header acts as that person",
+			"dev_user", cfg.Auth.DevUser)
 	}
 
 	ln, cleanup, err := listen(cfg.Listen)
@@ -141,7 +152,17 @@ func runServe(args []string) int {
 	return 0
 }
 
+// firstListenFD is the first socket systemd hands over (SD_LISTEN_FDS_START).
+const firstListenFD = 3
+
 func listen(addr string) (net.Listener, func(), error) {
+	if addr == config.ListenSystemd {
+		ln, err := systemdListener(firstListenFD)
+		if err != nil {
+			return nil, func() {}, err
+		}
+		return ln, func() { _ = ln.Close() }, nil
+	}
 	if sock, ok := strings.CutPrefix(addr, "unix:"); ok {
 		_ = os.Remove(sock)
 		ln, err := net.Listen("unix", sock)
@@ -162,4 +183,27 @@ func listen(addr string) (net.Listener, func(), error) {
 		return nil, func() {}, err
 	}
 	return ln, func() { _ = ln.Close() }, nil
+}
+
+// systemdListener takes the socket systemd passed (a .socket unit, socket activation): the
+// unit, not headpit, decides who may connect, e.g. only nginx's group.
+func systemdListener(fd uintptr) (net.Listener, error) {
+	pid, err := strconv.Atoi(os.Getenv("LISTEN_PID"))
+	if err != nil || pid != os.Getpid() {
+		return nil, errors.New("listen: systemd, but systemd passed no socket (LISTEN_PID): start headpit through its .socket unit")
+	}
+	if n, err := strconv.Atoi(os.Getenv("LISTEN_FDS")); err != nil || n != 1 {
+		return nil, fmt.Errorf("listen: systemd expects exactly one socket, got LISTEN_FDS=%q", os.Getenv("LISTEN_FDS"))
+	}
+	// Not for headpit's children.
+	_ = os.Unsetenv("LISTEN_PID")
+	_ = os.Unsetenv("LISTEN_FDS")
+	_ = os.Unsetenv("LISTEN_FDNAMES")
+	f := os.NewFile(fd, "systemd-socket")
+	ln, err := net.FileListener(f)
+	_ = f.Close()
+	if err != nil {
+		return nil, fmt.Errorf("listen: systemd socket: %w", err)
+	}
+	return ln, nil
 }

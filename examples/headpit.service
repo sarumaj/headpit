@@ -1,6 +1,7 @@
 [Unit]
 Description=headpit — web interface for Headscale
-After=network.target headscale-pending.service
+Requires=headpit.socket
+After=network.target headscale-pending.service headpit.socket
 
 [Service]
 User=headpit
@@ -12,11 +13,14 @@ RestartSec=5
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/srv/persist/headscale/grants
+# ssh.decisions_file: /var/lib/headpit/decisions.json
+StateDirectory=headpit
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true
 ProtectControlGroups=true
+# The socket comes from headpit.socket; headpit itself only talks to Headscale.
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 MemoryMax=128M
 

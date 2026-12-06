@@ -4,6 +4,33 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- `listen: systemd` takes the socket of a systemd `.socket` unit, which can limit who connects
+  to the proxy's group (`examples/headpit.socket`).
+- `auth.trusted_proxies`: the identity header counts only from these addresses; a TCP listener
+  beyond loopback needs them.
+- `ssh.decisions_file` keeps approvals and refusals across restarts, so a decided session no
+  longer shows as waiting again.
+- Waiting sessions name the person whose device asks; on a phone they are cards with the
+  buttons in reach.
+- The keys page lists usable pre-auth keys and hides used and expired ones behind a link.
+
+### Fixed
+
+- `auth.dev_user` is refused unless headpit listens on loopback.
+- A policy that is empty or larger than the form limit is no longer saved (database mode).
+- A pre-auth key shown once no longer disappears when a new SSH request reloads the page.
+- An exit node's two routes (`0.0.0.0/0`, `::/0`) are approved together and counted as one.
+- Saving unchanged tags no longer fails; clearing a tagged device's tags is explained.
+- Tables with badges or buttons (keys, offline nodes) keep their columns.
+- Tagged devices show as tagged, not as the user `tagged-devices`; the registration method
+  reads as words; *Disable expiry* only shows when the key expires.
+- An invalid `HEADPIT_PENDING_WINDOW` is an error instead of being ignored.
+- The release's image job reads the private repository with the job's token.
+
 ## 0.1.0 (2026-12-06)
 
 ### Added

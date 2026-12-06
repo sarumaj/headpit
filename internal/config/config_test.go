@@ -97,3 +97,54 @@ func TestLoadEnvOverridesAndValidation(t *testing.T) {
 		t.Error("expected error when grants.dir set without grants.settings_file")
 	}
 }
+
+func TestLoadRefusesABadPendingWindow(t *testing.T) {
+	t.Setenv("HEADPIT_API_KEY_FILE", "/tmp/some-key")
+	t.Setenv("HEADPIT_PENDING_WINDOW", "fifteen minutes")
+	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "HEADPIT_PENDING_WINDOW") {
+		t.Fatalf("expected an error naming HEADPIT_PENDING_WINDOW, got %v", err)
+	}
+}
+
+func TestListenerTrust(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		listen  string
+		devUser string
+		proxies []string
+		wantErr string
+	}{
+		{name: "loopback", listen: "127.0.0.1:3380"},
+		{name: "loopback v6 with dev user", listen: "[::1]:3380", devUser: "anna"},
+		{name: "unix socket", listen: "unix:/run/headpit/headpit.sock"},
+		{name: "systemd socket", listen: ListenSystemd},
+		{name: "all interfaces without proxies", listen: "0.0.0.0:3380", wantErr: "trusted_proxies"},
+		{name: "all interfaces with proxies", listen: ":3380", proxies: []string{"172.16.0.0/12", "10.0.0.5"}},
+		{name: "dev user beyond loopback", listen: ":3380", proxies: []string{"10.0.0.5"}, devUser: "anna",
+			wantErr: "dev_user"},
+		{name: "dev user on a socket", listen: ListenSystemd, devUser: "anna", wantErr: "dev_user"},
+		{name: "bad proxy", listen: "127.0.0.1:3380", proxies: []string{"nginx"}, wantErr: "trusted_proxies"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Default()
+			cfg.Listen = tc.listen
+			cfg.Auth.DevUser = tc.devUser
+			cfg.Auth.TrustedProxies = tc.proxies
+			cfg.Headscale.APIKeyFile = "/tmp/some-key"
+			err := cfg.Validate()
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("Validate: %v", err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Fatalf("Validate = %v, want an error about %s", err, tc.wantErr)
+			}
+		})
+	}
+
+	cfg := Default()
+	cfg.Auth.TrustedProxies = []string{"10.0.0.5", "172.16.0.0/12"}
+	nets, err := cfg.TrustedNets()
+	if err != nil || len(nets) != 2 || nets[0].String() != "10.0.0.5/32" || nets[1].String() != "172.16.0.0/12" {
+		t.Fatalf("TrustedNets = %v, %v", nets, err)
+	}
+}

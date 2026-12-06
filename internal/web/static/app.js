@@ -82,7 +82,9 @@
           active instanceof HTMLInputElement ||
           active instanceof HTMLTextAreaElement ||
           active instanceof HTMLSelectElement;
-        if (!editing) {
+        // A key shown once would be gone after a reload: then only the badge tells.
+        const showingSecret = document.querySelector(".secret-box") !== null;
+        if (!editing && !showingSecret) {
           window.location.reload();
         }
       }

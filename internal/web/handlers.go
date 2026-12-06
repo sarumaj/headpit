@@ -55,7 +55,20 @@ func (s *Server) nodeNameMap(nodes []headscale.Node) map[string]string {
 	return m
 }
 
-func (s *Server) enrichPending(reqs []pending.Request, names map[string]string) []PendingRow {
+// nodeUserMap names each person's device's owner; tagged devices have none.
+func nodeUserMap(nodes []headscale.Node) map[string]string {
+	m := make(map[string]string, len(nodes))
+	for _, n := range nodes {
+		if n.User != nil && !n.IsTagged() {
+			m[n.ID] = n.User.Name
+		}
+	}
+	return m
+}
+
+func (s *Server) enrichPending(reqs []pending.Request, nodes []headscale.Node) []PendingRow {
+	names := s.nodeNameMap(nodes)
+	users := nodeUserMap(nodes)
 	rows := make([]PendingRow, 0, len(reqs))
 	for _, req := range reqs {
 		src := names[req.SrcNode]
@@ -69,6 +82,7 @@ func (s *Server) enrichPending(reqs []pending.Request, names map[string]string) 
 		rows = append(rows, PendingRow{
 			Request:  req,
 			SrcLabel: src,
+			SrcUser:  users[req.SrcNode],
 			DstLabel: dst,
 		})
 	}
@@ -92,7 +106,6 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		apiErr = uErr.Error()
 	}
 	sortNodes(nodes)
-	names := s.nodeNameMap(nodes)
 	pend := s.pending.List(now)
 	gr := s.grants.List(now)
 
@@ -112,7 +125,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			ephemeral++
 			ephemeralNodes = append(ephemeralNodes, n)
 		}
-		pendingRoutes += len(n.PendingRoutes())
+		pendingRoutes += headscale.CountRoutes(n.PendingRoutes())
 	}
 
 	view := OverviewView{
@@ -125,7 +138,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		EphemeralTotal: ephemeral,
 		UsersTotal:     len(users),
 		PendingRoutes:  pendingRoutes,
-		Pending:        s.enrichPending(pend, names),
+		Pending:        s.enrichPending(pend, nodes),
 		Grants:         gr,
 		GrantSettings:  s.grants.Settings(),
 		Users:          users,
@@ -156,7 +169,6 @@ func (s *Server) renderSSHPage(w http.ResponseWriter, r *http.Request, focusID s
 	if err != nil {
 		apiErr = err.Error()
 	}
-	names := s.nodeNameMap(nodes)
 	allPend := s.pending.List(now)
 	gr := s.grants.List(now)
 
@@ -175,7 +187,7 @@ func (s *Server) renderSSHPage(w http.ResponseWriter, r *http.Request, focusID s
 	view := SSHView{
 		BaseView:      s.baseView(r, "SSH & Root", "ssh", allPend, gr),
 		APIError:      apiErr,
-		Pending:       s.enrichPending(filtered, names),
+		Pending:       s.enrichPending(filtered, nodes),
 		FocusID:       focusID,
 		FocusValid:    focusID != "" && pending.AuthIDPattern.MatchString(focusID),
 		FocusMatched:  focusMatched,
@@ -246,7 +258,7 @@ func (s *Server) handleSSHDecision(w http.ResponseWriter, r *http.Request, appro
 		action = "approved"
 		msg = "Approved: the SSH session is allowed to run."
 	}
-	s.pending.Record(pending.Decision{
+	if err := s.pending.Record(pending.Decision{
 		ID:       authID,
 		Action:   action,
 		By:       person,
@@ -254,7 +266,9 @@ func (s *Server) handleSSHDecision(w http.ResponseWriter, r *http.Request, appro
 		SrcLabel: srcLabel,
 		DstLabel: dstLabel,
 		User:     sshUser,
-	})
+	}); err != nil {
+		s.logger.Warn("keep ssh decision", "err", err)
+	}
 	s.logger.Info("ssh decision", "person", person, "action", action, "auth_id", authID, "dst", dstLabel, "user", sshUser)
 	s.redirectWithFlash(w, r, redirect, "ok", msg)
 }
@@ -355,15 +369,32 @@ func (s *Server) handleNodeDetail(w http.ResponseWriter, r *http.Request) {
 		routeSet[r] = true
 	}
 	allRoutes := make([]RouteOption, 0, len(routeSet))
+	exit := false
 	for route := range routeSet {
+		if headscale.IsExitRoute(route) {
+			exit = true
+			continue
+		}
 		allRoutes = append(allRoutes, RouteOption{
+			Value:     route,
 			Prefix:    route,
 			Approved:  slices.Contains(node.ApprovedRoutes, route),
 			Available: slices.Contains(node.AvailableRoutes, route),
-			ExitNode:  route == "0.0.0.0/0" || route == "::/0",
 		})
 	}
 	sort.Slice(allRoutes, func(i, j int) bool { return allRoutes[i].Prefix < allRoutes[j].Prefix })
+	if exit {
+		// One option for both: an exit node with only one of them half works.
+		allRoutes = append([]RouteOption{{
+			Value:  exitRoutesValue,
+			Prefix: headscale.ExitRouteV4 + " + " + headscale.ExitRouteV6,
+			Approved: slices.Contains(node.ApprovedRoutes, headscale.ExitRouteV4) &&
+				slices.Contains(node.ApprovedRoutes, headscale.ExitRouteV6),
+			Available: slices.Contains(node.AvailableRoutes, headscale.ExitRouteV4) ||
+				slices.Contains(node.AvailableRoutes, headscale.ExitRouteV6),
+			ExitNode: true,
+		}}, allRoutes...)
+	}
 
 	view := NodeDetailView{
 		BaseView: s.baseView(r, node.DisplayName(), "nodes", s.pending.List(now), s.grants.List(now)),
@@ -427,6 +458,21 @@ func (s *Server) handleNodeTags(w http.ResponseWriter, r *http.Request) {
 		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", err.Error())
 		return
 	}
+	node, err := s.hs.GetNode(r.Context(), id)
+	if err != nil {
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", err.Error())
+		return
+	}
+	if sameSet(node.Tags, tags) {
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "info", "The tags are unchanged.")
+		return
+	}
+	if len(tags) == 0 {
+		// Headscale refuses it: a tagged device belongs to its tags, not to a person.
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger",
+			"A tagged device keeps at least one tag; to hand it to a person, register it again.")
+		return
+	}
 	if _, err := s.hs.SetNodeTags(r.Context(), id, tags); err != nil {
 		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", err.Error())
 		return
@@ -445,19 +491,14 @@ func (s *Server) handleNodeRoutes(w http.ResponseWriter, r *http.Request) {
 		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", "Invalid form submission.")
 		return
 	}
-	routes := r.Form["routes"]
-	cleaned := make([]string, 0, len(routes))
-	for _, rt := range routes {
-		if trimmed := strings.TrimSpace(rt); trimmed != "" {
-			cleaned = append(cleaned, trimmed)
-		}
-	}
+	cleaned := approvedRoutes(r.Form["routes"])
 	if _, err := s.hs.SetApprovedRoutes(r.Context(), id, cleaned); err != nil {
 		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", err.Error())
 		return
 	}
 	s.logger.Info("node routes updated", "person", s.person(r), "node_id", id, "routes", cleaned)
-	s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "ok", fmt.Sprintf("Approved %d route(s).", len(cleaned)))
+	s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "ok",
+		fmt.Sprintf("Approved %d route(s).", headscale.CountRoutes(cleaned)))
 }
 
 func (s *Server) handleNodeExpire(w http.ResponseWriter, r *http.Request) {
@@ -616,11 +657,25 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(preAuth, func(i, j int) bool { return preAuth[i].CreatedAt > preAuth[j].CreatedAt })
 	sort.Slice(apiKeys, func(i, j int) bool { return apiKeys[i].CreatedAt > apiKeys[j].CreatedAt })
 
+	// Used and expired keys pile up (each server's join makes one): out of sight unless asked.
+	showAll := r.URL.Query().Get("all") == "1"
+	shown := preAuth
+	if !showAll {
+		shown = make([]headscale.PreAuthKey, 0, len(preAuth))
+		for _, k := range preAuth {
+			if k.Usable(now) {
+				shown = append(shown, k)
+			}
+		}
+	}
+
 	view := KeysView{
 		BaseView:    s.baseView(r, "Keys", "keys", s.pending.List(now), s.grants.List(now)),
 		APIError:    apiErr,
 		Users:       users,
-		PreAuthKeys: preAuth,
+		PreAuthKeys: shown,
+		HiddenKeys:  len(preAuth) - len(shown),
+		ShowAll:     showAll,
 		APIKeys:     apiKeys,
 		Now:         now,
 	}
@@ -794,7 +849,15 @@ func (s *Server) handlePolicySave(w http.ResponseWriter, r *http.Request) {
 		s.redirectWithFlash(w, r, s.cfg.BasePath+"/policy", "warn", "Policy is managed in file mode and is read-only here.")
 		return
 	}
-	text := r.FormValue("policy")
+	if err := r.ParseForm(); err != nil {
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/policy", "danger", "The policy was not saved: the form could not be read (larger than 1 MiB?).")
+		return
+	}
+	text := r.PostForm.Get("policy")
+	if strings.TrimSpace(text) == "" {
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/policy", "danger", "The policy was not saved: it is empty.")
+		return
+	}
 	if _, err := s.hs.SetPolicy(r.Context(), text); err != nil {
 		s.redirectWithFlash(w, r, s.cfg.BasePath+"/policy", "danger", err.Error())
 		return
@@ -937,6 +1000,43 @@ func nodeMatches(n headscale.Node, q string) bool {
 		}
 	}
 	return false
+}
+
+// exitRoutesValue is the form value of the exit node option: both exit routes.
+const exitRoutesValue = "exit"
+
+// approvedRoutes turns the submitted routes into Headscale's list: the exit node option, or
+// either exit route alone, approves both.
+func approvedRoutes(submitted []string) []string {
+	out := make([]string, 0, len(submitted)+1)
+	exit := false
+	for _, rt := range submitted {
+		rt = strings.TrimSpace(rt)
+		switch {
+		case rt == "":
+		case rt == exitRoutesValue || headscale.IsExitRoute(rt):
+			exit = true
+		case !slices.Contains(out, rt):
+			out = append(out, rt)
+		}
+	}
+	if exit {
+		out = append(out, headscale.ExitRouteV4, headscale.ExitRouteV6)
+	}
+	return out
+}
+
+// sameSet reports whether a and b hold the same strings, in any order.
+func sameSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, x := range a {
+		if !slices.Contains(b, x) {
+			return false
+		}
+	}
+	return true
 }
 
 func parseTags(raw string) ([]string, error) {

@@ -40,7 +40,7 @@
       <dt>Key expiry</dt>
       <dd>{{if .Node.HasExpiry}}{{fmtTime .Node.Expiry}} ({{untilStr .Node.Expiry .Now}}){{else}}Disabled (never expires){{end}}</dd>
       <dt>Register method</dt>
-      <dd><code>{{.Node.RegisterMethod}}</code></dd>
+      <dd>{{registerMethod .Node.RegisterMethod}}</dd>
       <dt>Node key</dt>
       <dd><code class="wrap">{{shortKey .Node.NodeKey}}</code></dd>
       <dt>Machine key</dt>
@@ -60,7 +60,7 @@
     <form class="form-stack" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/tags">
       <label class="field">ACL tags
         <input type="text" name="tags" value="{{.TagsText}}" placeholder="tag:server, tag:host-photos">
-        <span class="small muted">Comma or space separated. Leave empty to clear all tags.</span>
+        <span class="small muted">Comma or space separated. A tagged device keeps at least one.</span>
       </label>
       <div class="actions">
         <button class="secondary" type="submit">Save tags</button>
@@ -68,10 +68,12 @@
     </form>
 
     <div class="actions">
+      {{if .Node.HasExpiry}}
       <form class="inline" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/expire">
         <input type="hidden" name="mode" value="disable">
         <button class="quiet small" type="submit">Disable expiry</button>
       </form>
+      {{end}}
       <form class="inline" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/expire" data-confirm="Expire node {{.Node.DisplayName}} now? It will need to re-authenticate.">
         <input type="hidden" name="mode" value="now">
         <button class="danger small" type="submit">Expire now</button>
@@ -93,7 +95,7 @@
         <tbody>
         {{range .Routes}}
         <tr>
-          <td><input type="checkbox" name="routes" value="{{.Prefix}}" {{if .Approved}}checked{{end}}></td>
+          <td><input type="checkbox" name="routes" value="{{.Value}}" aria-label="Approve {{.Prefix}}" {{if .Approved}}checked{{end}}></td>
           <td><code>{{.Prefix}}</code></td>
           <td>{{if .ExitNode}}<span class="badge info">Exit node</span>{{else}}<span class="badge">Subnet</span>{{end}}</td>
           <td>

@@ -33,6 +33,8 @@ type BaseView struct {
 type PendingRow struct {
 	pending.Request
 	SrcLabel string
+	// SrcUser is the person whose device asks (empty for a tagged device).
+	SrcUser  string
 	DstLabel string
 }
 
@@ -82,8 +84,10 @@ type NodesView struct {
 	Now      time.Time
 }
 
-// RouteOption represents one advertised or approved route on a node.
+// RouteOption represents one advertised or approved route on a node; the two exit routes
+// are one option (Value exitRoutesValue), approved and refused together.
 type RouteOption struct {
+	Value     string
 	Prefix    string
 	Approved  bool
 	Available bool
@@ -119,8 +123,11 @@ type KeysView struct {
 	APIError    string
 	Users       []headscale.User
 	PreAuthKeys []headscale.PreAuthKey
-	APIKeys     []headscale.APIKey
-	Now         time.Time
+	// HiddenKeys counts the used and expired pre-auth keys left out unless ShowAll.
+	HiddenKeys int
+	ShowAll    bool
+	APIKeys    []headscale.APIKey
+	Now        time.Time
 }
 
 // PolicyView is the data model for templates/policy.html.
@@ -213,7 +220,15 @@ func (s *Server) templateFuncs() template.FuncMap {
 			}
 			return humanDuration(d)
 		},
-		"join": strings.Join,
+		"join":       strings.Join,
+		"routeCount": headscale.CountRoutes,
+		"registerMethod": func(raw string) string {
+			name := strings.ToLower(strings.TrimPrefix(raw, "REGISTER_METHOD_"))
+			if name == "" || name == "unspecified" {
+				return "—"
+			}
+			return strings.ReplaceAll(name, "_", " ")
+		},
 		"shortKey": func(k string) string {
 			if len(k) <= 22 {
 				return k

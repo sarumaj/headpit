@@ -18,17 +18,17 @@
   </div>
   <p class="small muted">An approval lets that device connect to that server for the policy's check period, as any account the policy allows then (root only while a grant runs).</p>
 
-  <div class="table-wrap">
+  <div class="table-wrap stack">
     <table>
       <thead><tr><th>Since</th><th>From</th><th>Account @ server</th><th>Auth ID</th><th>Decision</th></tr></thead>
       <tbody>
       {{range .Pending}}
       <tr>
-        <td class="num">{{clock .Time}} <span class="muted small">({{agoTime .Time $.Now}})</span></td>
-        <td>{{.SrcLabel}}</td>
-        <td><strong>{{.User}}</strong>@{{.DstLabel}}</td>
-        <td><code>{{shortKey .ID}}</code> <button type="button" class="copy-btn" data-copy="{{.ID}}">Copy</button></td>
-        <td class="actions">
+        <td class="num" data-label="Since">{{clock .Time}} <span class="muted small">({{agoTime .Time $.Now}})</span></td>
+        <td data-label="From">{{.SrcLabel}}{{if .SrcUser}} <span class="muted small">({{.SrcUser}})</span>{{end}}</td>
+        <td data-label="Account @ server"><strong>{{.User}}</strong>@{{.DstLabel}}</td>
+        <td data-label="Auth ID"><code>{{shortKey .ID}}</code> <button type="button" class="copy-btn" data-copy="{{.ID}}">Copy</button></td>
+        <td class="actions decision">
           <form class="inline" method="post" action="{{$.BasePath}}/ssh/approve">
             <input type="hidden" name="id" value="{{.ID}}">
             <button class="ok small" type="submit">Approve</button>
@@ -40,7 +40,7 @@
         </td>
       </tr>
       {{else}}
-      <tr>
+      <tr class="empty">
         <td colspan="5" class="muted">
           {{if .FocusID}}
             <code>{{.FocusID}}</code> was not found in the recent waiting log (already decided, or the client stopped waiting).
@@ -85,16 +85,16 @@
     <span class="badge {{if .Grants}}warn{{end}}">{{len .Grants}} active</span>
   </div>
   <p class="small muted">Writes a time-bounded grant for <code>headscale-policy</code> (max {{.GrantSettings.MaxMinutes}} minutes). Every root SSH session still waits for an explicit approval above.</p>
-  <div class="table-wrap">
+  <div class="table-wrap stack">
     <table>
-      <thead><tr><th>Server</th><th>Active until</th><th>Granted by</th><th></th></tr></thead>
+      <thead><tr><th>Server</th><th>Active until</th><th>Granted by</th><th><span class="sr-only">Revoke</span></th></tr></thead>
       <tbody>
       {{range .Grants}}
       <tr>
-        <td><strong>{{.Host}}</strong></td>
-        <td class="num">{{clock .Until}} <span class="muted small">({{until .Until $.Now}})</span></td>
-        <td>{{.By}}</td>
-        <td>
+        <td data-label="Server"><strong>{{.Host}}</strong></td>
+        <td class="num" data-label="Active until">{{clock .Until}} <span class="muted small">({{until .Until $.Now}})</span></td>
+        <td data-label="Granted by">{{.By}}</td>
+        <td class="decision">
           <form class="inline" method="post" action="{{$.BasePath}}/grants/revoke">
             <input type="hidden" name="host" value="{{.Host}}">
             <button class="danger small" type="submit">Revoke</button>
@@ -102,7 +102,7 @@
         </td>
       </tr>
       {{else}}
-      <tr><td colspan="4" class="muted">None active: only the unprivileged debug account is permitted.</td></tr>
+      <tr class="empty"><td colspan="4" class="muted">None active: only the unprivileged debug account is permitted.</td></tr>
       {{end}}
       </tbody>
     </table>
