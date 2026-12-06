@@ -78,10 +78,10 @@
 <div class="grid-2">
   <section class="panel">
     <div class="panel-head">
-      <h2>Quick temporary debug key</h2>
+      <h2>Quick ephemeral key</h2>
       <span class="badge info">1h · ephemeral</span>
     </div>
-    <p class="small muted">One-time ephemeral key for <code>studio-debug connect</code> or a short-lived device.</p>
+    <p class="small muted">A one-time key for a short-lived device, removed from the network when it disconnects.</p>
     <form class="form-row" method="post" action="{{.BasePath}}/keys/preauth/create">
       <input type="hidden" name="ephemeral" value="1">
       <input type="hidden" name="expires_in" value="1h">
@@ -126,7 +126,7 @@
       </table>
     </div>
     {{else}}
-    <p class="muted small">No active root grants: only the unprivileged debug account is allowed.</p>
+    <p class="muted small">No active root grants.</p>
     {{end}}
   </section>
   {{end}}

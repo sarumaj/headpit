@@ -11,8 +11,8 @@ import (
 func TestParseAndDecide(t *testing.T) {
 	now := time.Date(2026, 12, 6, 20, 30, 0, 0, time.UTC)
 	log := "" +
-		"2026-12-06T20:05:00Z INF SSH check pending auth_id=hskey-authreq-oldone123 dst_node_id=2 local_user=debug src_node_id=9\n" +
-		"2026-12-06T20:25:00Z INF SSH check pending auth_id=hskey-authreq-first1234 dst_node_id=2 local_user=debug src_node_id=9\n" +
+		"2026-12-06T20:05:00Z INF SSH check pending auth_id=hskey-authreq-oldone123 dst_node_id=2 local_user=admin src_node_id=9\n" +
+		"2026-12-06T20:25:00Z INF SSH check pending auth_id=hskey-authreq-first1234 dst_node_id=2 local_user=admin src_node_id=9\n" +
 		"2026-12-06T20:28:30Z INF SSH check pending auth_id=hskey-authreq-second567 dst_node_id=3 local_user=root src_node_id=9\n" +
 		"2026-12-06T20:29:00Z INF SSH check pending auth_id=not-an-id dst_node_id=3 local_user=root src_node_id=9\n"
 
@@ -31,9 +31,9 @@ func TestParseAndDecide(t *testing.T) {
 	_ = tr.Record(Decision{
 		ID:       "hskey-authreq-second567",
 		Action:   "approved",
-		By:       "dawid",
+		By:       "alice",
 		At:       now,
-		DstLabel: "photos",
+		DstLabel: "web",
 		User:     "root",
 	})
 	reqs = tr.Parse(log, now)
@@ -41,7 +41,7 @@ func TestParseAndDecide(t *testing.T) {
 		t.Fatalf("decided request was not filtered out: %+v", reqs)
 	}
 	recent := tr.Recent()
-	if len(recent) != 1 || recent[0].By != "dawid" {
+	if len(recent) != 1 || recent[0].By != "alice" {
 		t.Fatalf("unexpected recent decisions: %+v", recent)
 	}
 }
@@ -49,13 +49,13 @@ func TestParseAndDecide(t *testing.T) {
 func TestDecisionsSurviveARestart(t *testing.T) {
 	now := time.Date(2026, 12, 6, 20, 30, 0, 0, time.UTC)
 	state := filepath.Join(t.TempDir(), "decisions.json")
-	log := "2026-12-06T20:25:00Z INF SSH check pending auth_id=hskey-authreq-first1234 dst_node_id=2 local_user=debug src_node_id=9\n"
+	log := "2026-12-06T20:25:00Z INF SSH check pending auth_id=hskey-authreq-first1234 dst_node_id=2 local_user=admin src_node_id=9\n"
 
 	before := NewTracker("/unused", 15*time.Minute)
 	if err := before.Persist(state, now); err != nil {
 		t.Fatalf("Persist without a file: %v", err)
 	}
-	if err := before.Record(Decision{ID: "hskey-authreq-first1234", Action: "approved", By: "dawid", At: now}); err != nil {
+	if err := before.Record(Decision{ID: "hskey-authreq-first1234", Action: "approved", By: "alice", At: now}); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
 
@@ -66,7 +66,7 @@ func TestDecisionsSurviveARestart(t *testing.T) {
 	if reqs := after.Parse(log, now); len(reqs) != 0 {
 		t.Errorf("a session decided before the restart waits again: %+v", reqs)
 	}
-	if recent := after.Recent(); len(recent) != 1 || recent[0].By != "dawid" {
+	if recent := after.Recent(); len(recent) != 1 || recent[0].By != "alice" {
 		t.Errorf("Recent after the restart = %+v", recent)
 	}
 

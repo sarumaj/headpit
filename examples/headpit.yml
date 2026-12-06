@@ -6,7 +6,7 @@ base_path: /admin
 public_url: https://mesh.example.org
 
 auth:
-  # Reverse-proxy header set by nginx/Authelia forward authentication.
+  # The header the authenticating proxy sets (Authelia's Remote-User).
   user_header: Remote-User
   # Only a person in one of these groups (the proxy's Remote-Groups) gets in.
   groups_header: Remote-Groups
@@ -16,8 +16,8 @@ headscale:
   url: http://127.0.0.1:8380
   # Relative paths resolve against systemd's CREDENTIALS_DIRECTORY.
   api_key_file: api_key
-  config_file: /opt/headscale/config/config.yaml
-  policy_file: /opt/headscale/config/policy.hujson
+  config_file: /etc/headscale/config.yaml
+  policy_file: /etc/headscale/policy.hujson
   timeout: 10s
 
 ssh:
@@ -28,6 +28,7 @@ ssh:
   decisions_file: /var/lib/headpit/decisions.json
 
 grants:
-  # Optional: directory and settings JSON shared with headscale-policy.
-  dir: /srv/persist/headscale/grants
-  settings_file: /opt/headscale/policy-settings.json
+  # Optional: grant files for your policy generator, and the hosts and longest duration it
+  # allows (README, "Root grants").
+  dir: /var/lib/headscale/grants
+  settings_file: /etc/headscale/grant-settings.json

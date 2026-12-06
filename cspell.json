@@ -26,6 +26,7 @@
     "httptest",
     "HuJSON",
     "hujson",
+    "journalctl",
     "MagicDNS",
     "markdownlint",
     "mkey",

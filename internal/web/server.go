@@ -200,7 +200,7 @@ func (s *Server) buildMux() {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", cspHeader)
 	s.mux.ServeHTTP(w, r)
 }
@@ -317,23 +317,34 @@ func (s *Server) authPost(next http.Handler) http.Handler {
 	}))
 }
 
+// validOrigin reports whether a POST comes from headpit's own pages. A browser's
+// Sec-Fetch-Site decides where it is sent: it does not depend on the referrer policy, which
+// turns a form's Origin into "null" under no-referrer. Without it (an older browser, a script),
+// Origin or Referer must match public_url, or the request's host without public_url.
 func (s *Server) validOrigin(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin", "none":
+		return true
+	case "":
+	default:
+		return false
+	}
+	source := r.Header.Get("Origin")
+	if source == "" || source == "null" {
+		source = r.Header.Get("Referer")
+	}
+	if source == "" {
+		// Neither header: not a browser's cross-site form, which always names its origin.
+		return s.cfg.PublicURL == ""
+	}
+	u, err := url.Parse(source)
+	if err != nil || u.Host == "" {
+		return false
+	}
 	if s.cfg.PublicURL == "" {
-		// When public_url is unset (local dev), still block obvious cross-site browser requests.
-		sfs := r.Header.Get("Sec-Fetch-Site")
-		return sfs == "" || sfs == "same-origin" || sfs == "none"
+		return u.Host == r.Host
 	}
-	expected := s.cfg.PublicURL
-	if origin := r.Header.Get("Origin"); origin != "" {
-		return origin == expected
-	}
-	if ref := r.Header.Get("Referer"); ref != "" {
-		u, err := url.Parse(ref)
-		if err == nil {
-			return u.Scheme+"://"+u.Host == expected
-		}
-	}
-	return false
+	return u.Scheme+"://"+u.Host == s.cfg.PublicURL
 }
 
 func (s *Server) setFlash(person, kind, text, secret, secretHint string) string {

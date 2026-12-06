@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Fixed
+
+- Every form's `POST` was refused as cross-origin: under `Referrer-Policy: no-referrer` a browser
+  sends `Origin: null`. The check now trusts the browser's `Sec-Fetch-Site` and falls back to
+  `Origin` or `Referer`; the referrer policy is `same-origin`.
+- The interface, README and examples no longer name one particular deployment: the root grant
+  file format is documented for any policy generator.
+
 ## 0.2.0 - 2026-12-06
 
 ### Added
@@ -46,6 +54,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and read-only Headscale configuration and health.
 - Tailscale SSH approval queue parsed from Headscale's log with one-click Approve/Refuse actions,
   direct auth ID links (`/approve/<id>`), live polling, and recent decision history.
-- Optional temporary root grant management compatible with `headscale-policy`.
+- Optional temporary root grant management for a policy generator.
 - Prometheus metrics (`/metrics`), loopback health endpoint (`/healthz`), static multi-arch release
   binaries, and minimal `scratch` container image.

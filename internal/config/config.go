@@ -71,7 +71,8 @@ type SSHConfig struct {
 	DecisionsFile string `yaml:"decisions_file"`
 }
 
-// GrantsConfig controls temporary root grants compatible with headscale-policy.
+// GrantsConfig controls temporary root grants: a directory of grant files and the
+// settings file that limits them.
 type GrantsConfig struct {
 	Dir          string `yaml:"dir"`
 	SettingsFile string `yaml:"settings_file"`

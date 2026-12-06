@@ -720,7 +720,7 @@ func (s *Server) handlePreAuthCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logger.Info("preauth key created", "person", person, "key_id", created.ID, "user", userID, "ephemeral", req.Ephemeral, "reusable", req.Reusable)
-	hint := "Shown once. Paste this key when prompted by studio-debug connect or tailscale up --auth-key."
+	hint := "Shown once. Use it with tailscale up --auth-key."
 	s.redirectWithSecret(w, r, redirect, "ok", "Created pre-auth key.", created.Key, hint)
 }
 

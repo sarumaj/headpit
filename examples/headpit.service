@@ -1,18 +1,18 @@
 [Unit]
 Description=headpit — web interface for Headscale
 Requires=headpit.socket
-After=network.target headscale-pending.service headpit.socket
+After=network.target headpit.socket
 
 [Service]
 User=headpit
 Group=headpit
-LoadCredential=api_key:/opt/headscale/secrets/headscale_api_key
+LoadCredential=api_key:/etc/headpit/api_key
 ExecStart=/usr/local/bin/headpit serve -config /etc/headpit/config.yml
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/srv/persist/headscale/grants
+ReadWritePaths=/var/lib/headscale/grants
 # ssh.decisions_file: /var/lib/headpit/decisions.json
 StateDirectory=headpit
 ProtectHome=true

@@ -43,16 +43,16 @@ func TestClientEndpointsAndKeyReload(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/node":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"nodes": []map[string]any{{
-					"id": "1", "givenName": "photos", "name": "photos",
-					"online": true, "tags": []string{"tag:server", "tag:host-photos"},
+					"id": "1", "givenName": "web", "name": "web",
+					"online": true, "tags": []string{"tag:server", "tag:host-web"},
 					"availableRoutes": []string{"10.0.0.0/24", "0.0.0.0/0"},
 					"approvedRoutes":  []string{"10.0.0.0/24"},
 				}},
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/node/1":
-			_ = json.NewEncoder(w).Encode(map[string]any{"node": map[string]any{"id": "1", "givenName": "photos"}})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/node/1/rename/photos2":
-			_ = json.NewEncoder(w).Encode(map[string]any{"node": map[string]any{"id": "1", "givenName": "photos2"}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"node": map[string]any{"id": "1", "givenName": "web"}})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/node/1/rename/web2":
+			_ = json.NewEncoder(w).Encode(map[string]any{"node": map[string]any{"id": "1", "givenName": "web2"}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/node/1/tags":
 			_ = json.NewEncoder(w).Encode(map[string]any{"node": map[string]any{"id": "1", "tags": []string{"tag:server"}}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/node/1/approve_routes":
@@ -70,7 +70,7 @@ func TestClientEndpointsAndKeyReload(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/node/register":
 			_ = json.NewEncoder(w).Encode(map[string]any{"node": map[string]any{"id": "3", "givenName": "box"}})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/user":
-			_ = json.NewEncoder(w).Encode(map[string]any{"users": []map[string]any{{"id": "1", "name": "dawid"}}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"users": []map[string]any{{"id": "1", "name": "alice"}}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/user":
 			_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]any{"id": "2", "name": "anna"}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/user/2/rename/ann":
@@ -123,7 +123,7 @@ func TestClientEndpointsAndKeyReload(t *testing.T) {
 	if _, err := client.GetNode(ctx, "1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.RenameNode(ctx, "1", "photos2"); err != nil {
+	if _, err := client.RenameNode(ctx, "1", "web2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.SetNodeTags(ctx, "1", []string{"tag:server"}); err != nil {
@@ -147,10 +147,10 @@ func TestClientEndpointsAndKeyReload(t *testing.T) {
 	if err := client.AuthReject(ctx, "hskey-authreq-12345678"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.AuthRegister(ctx, "dawid", "hskey-authreq-12345678"); err != nil {
+	if _, err := client.AuthRegister(ctx, "alice", "hskey-authreq-12345678"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.RegisterNode(ctx, "dawid", "mkey:abc"); err != nil {
+	if _, err := client.RegisterNode(ctx, "alice", "mkey:abc"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.ListUsers(ctx); err != nil {

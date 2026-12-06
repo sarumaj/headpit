@@ -19,8 +19,8 @@ func TestLoadYAMLAndCredentials(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(credDir, "api_key"), []byte("hskey-api-abc-secret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	settingsFile := filepath.Join(dir, "policy-settings.json")
-	if err := os.WriteFile(settingsFile, []byte(`{"hosts":["photos"],"max_minutes":60}`), 0o644); err != nil {
+	settingsFile := filepath.Join(dir, "grant-settings.json")
+	if err := os.WriteFile(settingsFile, []byte(`{"hosts":["web"],"max_minutes":60}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cfgFile := filepath.Join(dir, "headpit.yml")

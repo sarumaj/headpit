@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package grants manages temporary root grant JSON files compatible with headscale-policy.
+// Package grants manages temporary root grant JSON files, which a policy generator
+// turns into SSH rules for root while they last.
 package grants
 
 import (
@@ -18,7 +19,8 @@ import (
 
 var hostPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
-// Settings mirrors the relevant fields of headscale-policy's policy-settings.json.
+// Settings mirrors the settings file: the hosts that may get root grants, and their
+// longest duration.
 type Settings struct {
 	Hosts      []string `json:"hosts"`
 	MaxMinutes int      `json:"max_minutes"`
@@ -36,7 +38,7 @@ type grantFile struct {
 	By    string  `json:"by"`
 }
 
-// Store reads and writes grant files in a directory watched by headscale-policy.
+// Store reads and writes grant files in a directory that the policy generator watches.
 type Store struct {
 	dir          string
 	settingsFile string
@@ -52,7 +54,7 @@ func (s *Store) Enabled() bool {
 	return s.dir != "" && s.settingsFile != ""
 }
 
-// Settings reads the allowed host list and maximum grant duration from policy-settings.json.
+// Settings reads the allowed host list and maximum grant duration from the settings file.
 func (s *Store) Settings() Settings {
 	if s.settingsFile == "" {
 		return Settings{MaxMinutes: 120}
@@ -118,7 +120,7 @@ func (s *Store) Grant(host string, minutes int, by string, now time.Time) (Grant
 	}
 	cfg := s.Settings()
 	if !hostPattern.MatchString(host) || !slices.Contains(cfg.Hosts, host) {
-		return Grant{}, fmt.Errorf("%s is not a server of the mesh", host)
+		return Grant{}, fmt.Errorf("%s may not get root grants", host)
 	}
 	if minutes < 1 || minutes > cfg.MaxMinutes {
 		return Grant{}, fmt.Errorf("duration must be between 1 and %d minutes", cfg.MaxMinutes)

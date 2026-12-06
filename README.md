@@ -1,21 +1,22 @@
 # headpit
 
 A lightweight, self-contained Go web interface for [Headscale](https://headscale.net) (v0.29+).
-Built to replace both Headplane and separate approval scripts in a single static binary with zero
-JavaScript build pipeline, strict reverse-proxy authentication, and first-class support for
-Tailscale SSH check approvals and temporary root grants.
+A single static binary with no JavaScript build pipeline, strict reverse-proxy authentication, and
+first-class support for Tailscale SSH check approvals and temporary root grants.
 
 ## Features
 
 - **Overview:** live online/offline node counts, urgent pending Tailscale SSH approval banner,
-  active temporary root grants, one-click 1-hour ephemeral debug key generator, and active
+  active temporary root grants, a one-click 1-hour ephemeral pre-auth key, and active
   temporary/offline device lists.
 - **SSH approvals & root grants (`/ssh`, `/approve/<id>`):**
   - Parses Headscale's `SSH check pending` log lines and polls live every 3 seconds.
+    Headscale has them only in its log (text format), so a filter writes them to
+    `ssh.pending_file`, e.g. a service running
+    `journalctl -f -o cat -u headscale | grep --line-buffered 'SSH check pending' >> pending.log`.
   - Approve or refuse sessions via Headscale's `/api/v1/auth/approve` and `/api/v1/auth/reject`
     endpoints, or inspect any `hskey-authreq-...` ID directly.
-  - Optional time-bounded root grant files compatible with `headscale-policy` (`<host>.json`,
-    atomic writes).
+  - Optional time-bounded root grant files for a policy generator ([below](#root-grants)).
 - **Nodes (`/nodes`, `/nodes/<id>`):** filter by online/offline/servers/ephemeral/pending routes,
   instant search, register devices (`hskey-authreq-...` or `mkey:...`), rename, edit ACL tags,
   approve subnet and exit routes, expire or disable expiry, and delete nodes.
@@ -41,9 +42,11 @@ Tailscale SSH check approvals and temporary root grants.
 - **Who may use it, checked again:** with `auth.required_groups` or `auth.required_users`, only a
   person in one of those groups or named in the list gets in, also when the proxy's rule lets more
   people through.
-- **CSRF protection:** every `POST` checks `Origin` (or `Referer`) against `public_url`.
+- **CSRF protection:** every `POST` must come from headpit's own pages: the browser's
+  `Sec-Fetch-Site` must be `same-origin`; without it (an older browser), `Origin` or `Referer` must
+  match `public_url`.
 - **Strict headers:** sends `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and a strict `Content-Security-Policy`
+  `Referrer-Policy: same-origin`, `Cache-Control: no-store`, and a strict `Content-Security-Policy`
   with no inline scripts or styles.
 - **Least privilege:** reloads the Headscale API key dynamically from disk (compatible with systemd
   `LoadCredential=`), never needs Docker socket access, and writes only the optional grants
@@ -71,7 +74,7 @@ See [examples/headpit.yml](examples/headpit.yml) and [examples/headpit.service](
 | `ssh.pending_file`       | `HEADPIT_PENDING_FILE`          | Optional file with Headscale `SSH check pending` lines    |
 | `ssh.decisions_file`     | `HEADPIT_DECISIONS_FILE`        | Optional file keeping decisions across restarts           |
 | `grants.dir`             | `HEADPIT_GRANTS_DIR`            | Optional directory for `<host>.json` root grants          |
-| `grants.settings_file`   | `HEADPIT_GRANTS_SETTINGS_FILE`  | Optional `policy-settings.json` (`hosts`, `max_minutes`)  |
+| `grants.settings_file`   | `HEADPIT_GRANTS_SETTINGS_FILE`  | Optional settings JSON (`hosts`, `max_minutes`)           |
 
 ## Authentication
 
@@ -116,6 +119,22 @@ auth:
   groups_header: Remote-Groups
   required_groups: [admins]
 ```
+
+## Root grants
+
+Headscale's policy decides which accounts a Tailscale SSH session may use. headpit can hand out
+root on one host for a limited time without editing that policy itself: it writes a grant file,
+and a policy generator of yours (a script that renders the policy and reloads Headscale) adds a
+rule for root on that host while the grant lasts. Every session still waits for an approval when
+the rule uses `check`.
+
+- `grants.settings_file` is read, never written: the hosts that may get a grant and the longest
+  grant in minutes (default 120), e.g. `{"hosts": ["web", "db"], "max_minutes": 60}`.
+- `grants.dir` holds one file per host, `<host>.json`, written atomically:
+  `{"until": 1767225600, "by": "alice"}` (`until` in Unix seconds, `by` the person who granted it).
+  Revoking deletes the file; an expired file counts as no grant.
+- The generator watches the directory (e.g. a systemd `.path` unit), renders the policy, and does
+  so again when a grant expires.
 
 ## Running
 
