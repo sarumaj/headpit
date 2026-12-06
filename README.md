@@ -31,8 +31,13 @@ Tailscale SSH check approvals and temporary root grants.
 
 - **No built-in login or session cookies:** `headpit` expects a reverse proxy (such as nginx with
   Authelia forward authentication) to authenticate every request and set `Remote-User`. Requests
-  without that header receive `403 Forbidden` (unless `auth.dev_user` is explicitly set for local
-  development).
+  without that header receive `403 Forbidden`.
+- **Only the proxy names the person:** whoever reaches `headpit` could set `Remote-User`, so it
+  listens where only the proxy connects. Best is a socket of systemd's that only nginx's group may
+  use (`listen: systemd`, [examples/headpit.socket](examples/headpit.socket)); else loopback. A
+  TCP address beyond loopback (a container) needs `auth.trusted_proxies`, the proxy's addresses;
+  other senders' headers are ignored. `auth.dev_user` (a person for requests without the header,
+  for development) works only on a loopback address.
 - **CSRF protection:** every `POST` checks `Origin` (or `Referer`) against `public_url`.
 - **Strict headers:** sends `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and a strict `Content-Security-Policy`
@@ -45,19 +50,21 @@ Tailscale SSH check approvals and temporary root grants.
 
 See [examples/headpit.yml](examples/headpit.yml) and [examples/headpit.service](examples/headpit.service).
 
-| Key                      | Environment override            | Description                                              |
-| ------------------------ | ------------------------------- | -------------------------------------------------------- |
-| `listen`                 | `HEADPIT_LISTEN`                | TCP address (`127.0.0.1:3380`) or `unix:/path/to.sock`   |
-| `base_path`              | `HEADPIT_BASE_PATH`             | URL prefix (`/admin` or empty for `/`)                   |
-| `public_url`             | `HEADPIT_PUBLIC_URL`            | Public origin used for `Origin` CSRF checks              |
-| `auth.user_header`       | `HEADPIT_USER_HEADER`           | Trusted proxy header naming the admin (`Remote-User`)    |
-| `headscale.url`          | `HEADPIT_HEADSCALE_URL`         | Headscale API URL (`http://127.0.0.1:8380`)              |
-| `headscale.api_key_file` | `HEADPIT_API_KEY_FILE`          | Path to Headscale API key (or `CREDENTIALS_DIRECTORY`)   |
-| `headscale.config_file`  | `HEADPIT_HEADSCALE_CONFIG_FILE` | Optional read-only Headscale `config.yaml`               |
-| `headscale.policy_file`  | `HEADPIT_HEADSCALE_POLICY_FILE` | Optional read-only Headscale `policy.hujson`             |
-| `ssh.pending_file`       | `HEADPIT_PENDING_FILE`          | Optional file with Headscale `SSH check pending` lines   |
-| `grants.dir`             | `HEADPIT_GRANTS_DIR`            | Optional directory for `<host>.json` root grants         |
-| `grants.settings_file`   | `HEADPIT_GRANTS_SETTINGS_FILE`  | Optional `policy-settings.json` (`hosts`, `max_minutes`) |
+| Key                      | Environment override            | Description                                               |
+| ------------------------ | ------------------------------- | --------------------------------------------------------- |
+| `listen`                 | `HEADPIT_LISTEN`                | TCP address (`127.0.0.1:3380`), `unix:/path` or `systemd` |
+| `base_path`              | `HEADPIT_BASE_PATH`             | URL prefix (`/admin` or empty for `/`)                    |
+| `public_url`             | `HEADPIT_PUBLIC_URL`            | Public origin used for `Origin` CSRF checks               |
+| `auth.user_header`       | `HEADPIT_USER_HEADER`           | Trusted proxy header naming the admin (`Remote-User`)     |
+| `auth.trusted_proxies`   | `HEADPIT_TRUSTED_PROXIES`       | Proxy addresses or CIDRs, for a non-loopback TCP listen   |
+| `headscale.url`          | `HEADPIT_HEADSCALE_URL`         | Headscale API URL (`http://127.0.0.1:8380`)               |
+| `headscale.api_key_file` | `HEADPIT_API_KEY_FILE`          | Path to Headscale API key (or `CREDENTIALS_DIRECTORY`)    |
+| `headscale.config_file`  | `HEADPIT_HEADSCALE_CONFIG_FILE` | Optional read-only Headscale `config.yaml`                |
+| `headscale.policy_file`  | `HEADPIT_HEADSCALE_POLICY_FILE` | Optional read-only Headscale `policy.hujson`              |
+| `ssh.pending_file`       | `HEADPIT_PENDING_FILE`          | Optional file with Headscale `SSH check pending` lines    |
+| `ssh.decisions_file`     | `HEADPIT_DECISIONS_FILE`        | Optional file keeping decisions across restarts           |
+| `grants.dir`             | `HEADPIT_GRANTS_DIR`            | Optional directory for `<host>.json` root grants          |
+| `grants.settings_file`   | `HEADPIT_GRANTS_SETTINGS_FILE`  | Optional `policy-settings.json` (`hosts`, `max_minutes`)  |
 
 ## Running
 
@@ -67,6 +74,12 @@ Validate a configuration file and its referenced credentials before starting:
 headpit check -config /etc/headpit/config.yml
 headpit serve -config /etc/headpit/config.yml
 ```
+
+With `listen: systemd`, start the socket, which starts `headpit` on the first request:
+`systemctl enable --now headpit.socket`.
+
+The container image listens on loopback unless told otherwise: run it with
+`HEADPIT_LISTEN=0.0.0.0:3380` and `HEADPIT_TRUSTED_PROXIES` set to the proxy's address.
 
 ## Licence
 

@@ -33,7 +33,7 @@
   {{else}}
   <form class="form-stack" method="post" action="{{.BasePath}}/policy/save">
     <label class="field">Policy (HuJSON)
-      <textarea class="code-editor" name="policy" spellcheck="false">{{.Policy}}</textarea>
+      <textarea class="code-editor" name="policy" spellcheck="false" required>{{.Policy}}</textarea>
     </label>
     <div class="actions">
       <button type="submit">Save &amp; apply policy</button>

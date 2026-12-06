@@ -3,8 +3,10 @@
 package main
 
 import (
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -30,5 +32,37 @@ func TestCLI(t *testing.T) {
 	}
 	if rc := run([]string{"check", "-config", filepath.Join(dir, "missing.yml")}); rc != 1 {
 		t.Fatalf("check missing config rc = %d, want 1", rc)
+	}
+}
+
+func TestSystemdListener(t *testing.T) {
+	t.Setenv("LISTEN_PID", "1")
+	t.Setenv("LISTEN_FDS", "1")
+	if _, err := systemdListener(firstListenFD); err == nil {
+		t.Fatal("a socket meant for another process must be refused")
+	}
+
+	orig, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = orig.Close() }()
+	file, err := orig.(*net.TCPListener).File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	t.Setenv("LISTEN_PID", strconv.Itoa(os.Getpid()))
+	t.Setenv("LISTEN_FDS", "1")
+	ln, err := systemdListener(file.Fd())
+	if err != nil {
+		t.Fatalf("systemdListener: %v", err)
+	}
+	defer func() { _ = ln.Close() }()
+	if ln.Addr().String() != orig.Addr().String() {
+		t.Errorf("listener on %s, want %s", ln.Addr(), orig.Addr())
+	}
+	if _, set := os.LookupEnv("LISTEN_FDS"); set {
+		t.Error("LISTEN_FDS must not reach headpit's children")
 	}
 }

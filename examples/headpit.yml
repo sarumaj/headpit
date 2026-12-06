@@ -1,5 +1,7 @@
 # Example headpit configuration.
-listen: 127.0.0.1:3380
+# The socket of headpit.socket (socket activation), which only nginx's group may use. Else a
+# TCP address: on loopback, or elsewhere with auth.trusted_proxies.
+listen: systemd
 base_path: /admin
 public_url: https://mesh.example.org
 
@@ -19,6 +21,8 @@ ssh:
   # Optional: lines filtered from Headscale's log matching "SSH check pending".
   pending_file: /run/headscale-pending/pending.log
   pending_window: 15m
+  # Optional: keeps approvals and refusals across restarts (StateDirectory=headpit).
+  decisions_file: /var/lib/headpit/decisions.json
 
 grants:
   # Optional: directory and settings JSON shared with headscale-policy.

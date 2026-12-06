@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -57,6 +58,10 @@ type Server struct {
 	logger  *slog.Logger
 	now     func() time.Time
 
+	// trusted are the proxies whose identity header counts (auth.trusted_proxies); empty, the
+	// listener itself limits who connects (loopback, a socket).
+	trusted []netip.Prefix
+
 	pages map[string]*template.Template
 	mux   *http.ServeMux
 
@@ -86,6 +91,11 @@ func New(
 		now:     time.Now,
 		flashes: make(map[string]Flash),
 	}
+	trusted, err := cfg.TrustedNets()
+	if err != nil {
+		return nil, err
+	}
+	s.trusted = trusted
 	if err := s.compileTemplates(); err != nil {
 		return nil, err
 	}
@@ -213,6 +223,9 @@ func (s *Server) handleIcon(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) person(r *http.Request) string {
+	if !s.fromTrustedProxy(r) {
+		return ""
+	}
 	if v := strings.TrimSpace(r.Header.Get(s.cfg.Auth.UserHeader)); v != "" {
 		return v
 	}
@@ -220,6 +233,24 @@ func (s *Server) person(r *http.Request) string {
 		return s.cfg.Auth.DevUser
 	}
 	return ""
+}
+
+// fromTrustedProxy reports whether the request came from a proxy whose identity header counts.
+func (s *Server) fromTrustedProxy(r *http.Request) bool {
+	if len(s.trusted) == 0 {
+		return true
+	}
+	addrPort, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	addr := addrPort.Addr().Unmap()
+	for _, p := range s.trusted {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) auth(next http.Handler) http.Handler {

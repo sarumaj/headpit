@@ -45,17 +45,17 @@
     <h2>SSH sessions waiting for approval</h2>
     <a class="button quiet small" href="{{.BasePath}}/ssh">Open SSH &amp; Root</a>
   </div>
-  <div class="table-wrap">
+  <div class="table-wrap stack">
     <table>
       <thead><tr><th>Since</th><th>From</th><th>Account @ server</th><th>Auth ID</th><th>Decision</th></tr></thead>
       <tbody>
       {{range .Pending}}
       <tr>
-        <td class="num">{{clock .Time}} <span class="muted small">({{agoTime .Time $.Now}})</span></td>
-        <td>{{.SrcLabel}}</td>
-        <td><strong>{{.User}}</strong>@{{.DstLabel}}</td>
-        <td><code>{{shortKey .ID}}</code></td>
-        <td class="actions">
+        <td class="num" data-label="Since">{{clock .Time}} <span class="muted small">({{agoTime .Time $.Now}})</span></td>
+        <td data-label="From">{{.SrcLabel}}{{if .SrcUser}} <span class="muted small">({{.SrcUser}})</span>{{end}}</td>
+        <td data-label="Account @ server"><strong>{{.User}}</strong>@{{.DstLabel}}</td>
+        <td data-label="Auth ID"><code>{{shortKey .ID}}</code></td>
+        <td class="actions decision">
           <form class="inline" method="post" action="{{$.BasePath}}/ssh/approve">
             <input type="hidden" name="id" value="{{.ID}}">
             <input type="hidden" name="redirect" value="{{$.BasePath}}/">
@@ -145,7 +145,7 @@
       {{range .EphemeralNodes}}
       <tr>
         <td><a class="node-link" href="{{$.BasePath}}/nodes/{{.ID}}">{{.DisplayName}}</a></td>
-        <td>{{if .User}}{{.User.Name}}{{else}}—{{end}}</td>
+        <td>{{if .IsTagged}}<span class="muted">tagged</span>{{else if .User}}{{.User.Name}}{{else}}—{{end}}</td>
         <td>{{range .IPAddresses}}<span class="ip-chip">{{.}}</span> {{end}}</td>
         <td>{{if .Online}}<span class="badge ok">online</span>{{else}}<span class="badge">offline</span>{{end}}</td>
         <td>
@@ -174,7 +174,7 @@
       {{range .OfflineNodes}}
       <tr>
         <td><a class="node-link" href="{{$.BasePath}}/nodes/{{.ID}}">{{.DisplayName}}</a></td>
-        <td class="tag-list">{{range .Tags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">none</span>{{end}}</td>
+        <td><div class="tag-list">{{range .Tags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">none</span>{{end}}</div></td>
         <td class="muted small">{{ago .LastSeen $.Now}}</td>
       </tr>
       {{end}}

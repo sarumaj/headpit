@@ -3,12 +3,17 @@
 package web
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +30,18 @@ type fakeHeadscale struct {
 	rejected   []string
 	deleted    []string
 	savedPol   string
+	// calls records every request but the reads, as "METHOD /path" with the body's JSON.
+	calls []string
+}
+
+// called reports whether a request starting with want ("METHOD /path …") reached the fake.
+func (f *fakeHeadscale) called(want string) bool {
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, want) {
+			return true
+		}
+	}
+	return false
 }
 
 type handlerTransport struct {
@@ -59,6 +76,14 @@ func newTestServer(t *testing.T, policyMode string) (*Server, *fakeHeadscale) {
 
 	fake := &fakeHeadscale{policyMode: policyMode}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			var body []byte
+			if r.Body != nil {
+				body, _ = io.ReadAll(r.Body)
+				r.Body = io.NopCloser(bytes.NewReader(body))
+			}
+			fake.calls = append(fake.calls, strings.TrimSpace(r.Method+" "+r.URL.RequestURI()+" "+string(body)))
+		}
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/health":
 			_ = json.NewEncoder(w).Encode(map[string]any{"databaseConnectivity": true})
@@ -98,8 +123,9 @@ func newTestServer(t *testing.T, policyMode string) (*Server, *fakeHeadscale) {
 			fake.rejected = append(fake.rejected, b["authId"])
 			_ = json.NewEncoder(w).Encode(map[string]any{})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/register":
-			_ = json.NewEncoder(w).Encode(map[string]any{"node": map[string]any{"id": "3", "givenName": "newbox"}})
-		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/node/1/"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"node": map[string]any{"id": "1", "givenName": "newbox"}})
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/node/1/") &&
+			slices.Contains([]string{"rename", "tags", "approve_routes", "expire"}, strings.Split(r.URL.Path, "/")[5]):
 			_ = json.NewEncoder(w).Encode(map[string]any{"node": map[string]any{"id": "1", "givenName": "photos-new"}})
 		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/node/1":
 			fake.deleted = append(fake.deleted, "1")
@@ -108,8 +134,23 @@ func newTestServer(t *testing.T, policyMode string) (*Server, *fakeHeadscale) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"users": []map[string]any{{"id": "1", "name": "dawid"}}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/user":
 			_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]any{"id": "2", "name": "anna"}})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/user/2/rename/carla":
+			_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]any{"id": "2", "name": "carla"}})
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/user/2":
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/preauthkey/expire",
+			r.Method == http.MethodDelete && r.URL.Path == "/api/v1/preauthkey",
+			r.Method == http.MethodPost && r.URL.Path == "/api/v1/apikey/expire",
+			r.Method == http.MethodDelete && r.URL.Path == "/api/v1/apikey/hskey-api-test":
+			_ = json.NewEncoder(w).Encode(map[string]any{})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/node/backfillips":
+			_ = json.NewEncoder(w).Encode(map[string]any{"changes": []string{}})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/preauthkey":
-			_ = json.NewEncoder(w).Encode(map[string]any{"preAuthKeys": []map[string]any{}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"preAuthKeys": []map[string]any{
+				{"id": "1", "key": "hskey-auth-usable", "expiration": "2026-12-06T21:30:00Z", "createdAt": "2026-12-06T20:00:00Z"},
+				{"id": "2", "key": "hskey-auth-used", "used": true, "expiration": "2026-12-06T21:30:00Z", "createdAt": "2026-12-06T19:00:00Z"},
+				{"id": "3", "key": "hskey-auth-expired", "expiration": "2026-12-06T20:00:00Z", "createdAt": "2026-12-06T18:00:00Z"},
+			}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/preauthkey":
 			_ = json.NewEncoder(w).Encode(map[string]any{"preAuthKey": map[string]any{"id": "11", "key": "hskey-auth-one-time-secret"}})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/apikey":
@@ -126,8 +167,9 @@ func newTestServer(t *testing.T, policyMode string) (*Server, *fakeHeadscale) {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/policy/check":
 			w.WriteHeader(http.StatusOK)
 		default:
-			w.WriteHeader(http.StatusOK)
-			_ = json.NewEncoder(w).Encode(map[string]any{})
+			// A path headpit should not call: the test fails, as a real Headscale would.
+			t.Errorf("unexpected Headscale request %s %s", r.Method, r.URL.RequestURI())
+			http.NotFound(w, r)
 		}
 	})
 
@@ -230,24 +272,33 @@ func TestAllPagesAndFlows(t *testing.T) {
 		return rec
 	}
 
-	// Approve pending SSH session.
-	rec := post("/admin/ssh/approve", url.Values{"id": {"hskey-authreq-abcd123456"}})
-	if rec.Code != http.StatusSeeOther || len(fake.approved) != 1 {
-		t.Fatalf("approve failed: code=%d approved=%v", rec.Code, fake.approved)
+	// Approve the waiting SSH session.
+	if kind, text := flash(t, srv, post("/admin/ssh/approve", url.Values{"id": {"hskey-authreq-abcd123456"}})); kind != "ok" ||
+		len(fake.approved) != 1 || fake.approved[0] != "hskey-authreq-abcd123456" {
+		t.Fatalf("approve: flash %s %q, approved %v", kind, text, fake.approved)
 	}
 
-	// Grant and revoke root.
-	rec = post("/admin/grants/grant", url.Values{"host": {"photos"}, "minutes": {"30"}})
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("grant failed: %d", rec.Code)
+	// Grant and revoke root: the grant file headscale-policy reads comes and goes.
+	grantFile := filepath.Join(srv.cfg.Grants.Dir, "photos.json")
+	if kind, text := flash(t, srv, post("/admin/grants/grant", url.Values{"host": {"photos"}, "minutes": {"30"}})); kind != "ok" {
+		t.Fatalf("grant: flash %s %q", kind, text)
 	}
-	rec = post("/admin/grants/revoke", url.Values{"host": {"photos"}})
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("revoke failed: %d", rec.Code)
+	data, err := os.ReadFile(grantFile)
+	if err != nil || !strings.Contains(string(data), `"by":"dawid"`) {
+		t.Fatalf("grant file: %q, %v", data, err)
+	}
+	if kind, text := flash(t, srv, post("/admin/grants/grant", url.Values{"host": {"mail"}, "minutes": {"30"}})); kind != "danger" {
+		t.Errorf("a grant on a host outside the settings: flash %s %q, want danger", kind, text)
+	}
+	if kind, text := flash(t, srv, post("/admin/grants/revoke", url.Values{"host": {"photos"}})); kind != "ok" {
+		t.Fatalf("revoke: flash %s %q", kind, text)
+	}
+	if _, err := os.Stat(grantFile); !os.IsNotExist(err) {
+		t.Fatalf("grant file after revoke: %v", err)
 	}
 
 	// Create pre-auth key and verify one-time secret flash is shown once and isolated per user.
-	rec = post("/admin/keys/preauth/create", url.Values{"user": {"1"}, "ephemeral": {"1"}, "expires_in": {"1h"}})
+	rec := post("/admin/keys/preauth/create", url.Values{"user": {"1"}, "ephemeral": {"1"}, "expires_in": {"1h"}})
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("preauth create = %d", rec.Code)
 	}
@@ -276,30 +327,74 @@ func TestAllPagesAndFlows(t *testing.T) {
 	}
 
 	// Policy save is blocked in file mode.
-	rec = post("/admin/policy/save", url.Values{"policy": {`{"acls":[]}`}})
-	if rec.Code != http.StatusSeeOther || fake.savedPol != "" {
-		t.Fatalf("file mode must not save policy: code=%d saved=%q", rec.Code, fake.savedPol)
+	if kind, _ := flash(t, srv, post("/admin/policy/save", url.Values{"policy": {`{"acls":[]}`}})); kind != "warn" || fake.savedPol != "" {
+		t.Fatalf("file mode must not save the policy: flash %s, saved %q", kind, fake.savedPol)
 	}
 
-	// Node operations.
+	// The other actions: each reports success and sends Headscale the request it means.
 	for _, tc := range []struct {
 		path string
 		form url.Values
+		call string
 	}{
-		{"/admin/nodes/register", url.Values{"user": {"dawid"}, "key": {"hskey-authreq-12345678"}}},
-		{"/admin/nodes/1/rename", url.Values{"name": {"photos-new"}}},
-		{"/admin/nodes/1/tags", url.Values{"tags": {"tag:server, host-photos"}}},
-		{"/admin/nodes/1/routes", url.Values{"routes": {"10.10.0.0/24"}}},
-		{"/admin/nodes/1/expire", url.Values{"mode": {"disable"}}},
-		{"/admin/nodes/1/delete", url.Values{}},
-		{"/admin/users/create", url.Values{"name": {"anna"}}},
-		{"/admin/policy/check", url.Values{"policy": {`{"acls":[]}`}}},
+		{"/admin/nodes/register", url.Values{"user": {"dawid"}, "key": {"hskey-authreq-12345678"}},
+			`POST /api/v1/auth/register {"authId":"hskey-authreq-12345678","user":"dawid"}`},
+		{"/admin/nodes/1/rename", url.Values{"name": {"photos-new"}}, "POST /api/v1/node/1/rename/photos-new"},
+		{"/admin/nodes/1/tags", url.Values{"tags": {"tag:server, host-photos"}},
+			`POST /api/v1/node/1/tags {"tags":["tag:server","tag:host-photos"]}`},
+		{"/admin/nodes/1/routes", url.Values{"routes": {"10.10.0.0/24", "exit"}},
+			`POST /api/v1/node/1/approve_routes {"routes":["10.10.0.0/24","0.0.0.0/0","::/0"]}`},
+		{"/admin/nodes/1/expire", url.Values{"mode": {"disable"}}, "POST /api/v1/node/1/expire?disableExpiry=true"},
+		{"/admin/nodes/1/delete", url.Values{}, "DELETE /api/v1/node/1"},
+		{"/admin/nodes/backfill-ips", url.Values{}, "POST /api/v1/node/backfillips?confirmed=true"},
+		{"/admin/users/create", url.Values{"name": {"anna"}}, `POST /api/v1/user {"name":"anna"`},
+		{"/admin/users/2/rename", url.Values{"name": {"carla"}}, "POST /api/v1/user/2/rename/carla"},
+		{"/admin/users/2/delete", url.Values{}, "DELETE /api/v1/user/2"},
+		{"/admin/keys/preauth/expire", url.Values{"id": {"1"}}, `POST /api/v1/preauthkey/expire {"id":"1"}`},
+		{"/admin/keys/preauth/delete", url.Values{"id": {"1"}}, "DELETE /api/v1/preauthkey?id=1"},
+		{"/admin/keys/api/create", url.Values{"expires_in": {"30d"}}, `POST /api/v1/apikey {"expiration":"2027-01-05T20:30:00Z"}`},
+		{"/admin/keys/api/expire", url.Values{"prefix": {"hskey-api-test"}}, `POST /api/v1/apikey/expire {"prefix":"hskey-api-test"}`},
+		{"/admin/keys/api/delete", url.Values{"prefix": {"hskey-api-test"}}, "DELETE /api/v1/apikey/hskey-api-test"},
+		{"/admin/policy/check", url.Values{"policy": {`{"acls":[]}`}}, `POST /api/v1/policy/check {"policy":"{\"acls\":[]}"}`},
 	} {
-		if r := post(tc.path, tc.form); r.Code != http.StatusSeeOther {
-			t.Errorf("POST %s = %d, want 303", tc.path, r.Code)
+		kind, text := flash(t, srv, post(tc.path, tc.form))
+		if kind != "ok" {
+			t.Errorf("POST %s: flash %s %q, want ok", tc.path, kind, text)
+		}
+		if !fake.called(tc.call) {
+			t.Errorf("POST %s: Headscale got %q, want %q", tc.path, fake.calls, tc.call)
 		}
 	}
+
+	// Saving the tags a device already has changes nothing.
+	fake.calls = nil
+	if kind, text := flash(t, srv, post("/admin/nodes/1/tags", url.Values{"tags": {"server"}})); kind != "info" || fake.called("POST") {
+		t.Errorf("unchanged tags: flash %s %q, calls %q", kind, text, fake.calls)
+	}
+	// Clearing a tagged device's tags is refused before Headscale refuses it.
+	if kind, _ := flash(t, srv, post("/admin/nodes/1/tags", url.Values{"tags": {""}})); kind != "danger" || fake.called("POST") {
+		t.Errorf("cleared tags: flash %s, calls %q", kind, fake.calls)
+	}
 }
+
+// flash follows a POST's redirect and returns the notice the page shows: its kind and text.
+func flash(t *testing.T, srv *Server, rec *httptest.ResponseRecorder) (string, string) {
+	t.Helper()
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("POST = %d, want 303: %s", rec.Code, rec.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodGet, rec.Header().Get("Location"), nil)
+	req.Header.Set("Remote-User", "dawid")
+	page := httptest.NewRecorder()
+	srv.ServeHTTP(page, req)
+	m := noticePattern.FindStringSubmatch(page.Body.String())
+	if m == nil {
+		t.Fatalf("no notice after redirect to %s", rec.Header().Get("Location"))
+	}
+	return m[1], strings.TrimSpace(m[2])
+}
+
+var noticePattern = regexp.MustCompile(`class="notice (\w+)" role="status">\s*<p>([^<]*)`)
 
 func TestPolicyEditableInDatabaseMode(t *testing.T) {
 	srv, fake := newTestServer(t, "database")
@@ -313,5 +408,85 @@ func TestPolicyEditableInDatabaseMode(t *testing.T) {
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusSeeOther || fake.savedPol == "" {
 		t.Fatalf("database mode policy save failed: code=%d saved=%q", rec.Code, fake.savedPol)
+	}
+}
+
+func TestHeaderOnlyFromTrustedProxies(t *testing.T) {
+	srv, _ := newTestServer(t, "file")
+	trusted, err := netip.ParsePrefix("10.0.0.5/32")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.trusted = []netip.Prefix{trusted}
+
+	for _, tc := range []struct {
+		remote string
+		want   int
+	}{
+		{"10.0.0.5:41000", http.StatusOK},
+		{"10.0.0.6:41000", http.StatusForbidden},
+		{"127.0.0.1:41000", http.StatusForbidden},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/admin/nodes", nil)
+		req.RemoteAddr = tc.remote
+		req.Header.Set("Remote-User", "dawid")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Errorf("GET from %s = %d, want %d", tc.remote, rec.Code, tc.want)
+		}
+	}
+}
+
+func TestPolicySaveRefusesEmptyAndOversizedForms(t *testing.T) {
+	srv, fake := newTestServer(t, "database")
+	for name, body := range map[string]string{
+		"empty":     url.Values{"policy": {"  \n"}}.Encode(),
+		"oversized": url.Values{"policy": {strings.Repeat("x", 2<<20)}}.Encode(),
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/admin/policy/save", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Remote-User", "dawid")
+		req.Header.Set("Origin", "https://mesh.example.org")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if kind, text := flash(t, srv, rec); kind != "danger" || fake.called("PUT /api/v1/policy") {
+			t.Errorf("%s policy: flash %s %q, calls %q", name, kind, text, fake.calls)
+		}
+	}
+}
+
+func TestKeysPageHidesUsedAndExpiredKeys(t *testing.T) {
+	srv, _ := newTestServer(t, "file")
+	get := func(path string) string {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Remote-User", "dawid")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	page := get("/admin/keys")
+	if !strings.Contains(page, "hskey-auth-usable") || strings.Contains(page, "hskey-auth-used") ||
+		strings.Contains(page, "hskey-auth-expired") || !strings.Contains(page, "Show 2 used or expired") {
+		t.Errorf("/admin/keys must list only the usable key and offer the 2 others")
+	}
+	page = get("/admin/keys?all=1")
+	if !strings.Contains(page, "hskey-auth-used") || !strings.Contains(page, "hskey-auth-expired") {
+		t.Errorf("/admin/keys?all=1 must list every key")
+	}
+}
+
+func TestExitNodeIsOneRoute(t *testing.T) {
+	srv, _ := newTestServer(t, "file")
+	req := httptest.NewRequest(http.MethodGet, "/admin/nodes/1", nil)
+	req.Header.Set("Remote-User", "dawid")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	page := rec.Body.String()
+	if !strings.Contains(page, `value="exit"`) || strings.Contains(page, `value="0.0.0.0/0"`) {
+		t.Errorf("the node page must offer the exit node as one option")
+	}
+	if got := approvedRoutes([]string{"::/0", "10.0.0.0/8", "10.0.0.0/8"}); !slices.Equal(got, []string{"10.0.0.0/8", "0.0.0.0/0", "::/0"}) {
+		t.Errorf("approvedRoutes = %v", got)
 	}
 }

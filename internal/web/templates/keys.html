@@ -43,27 +43,30 @@
 <section class="panel">
   <div class="panel-head">
     <h2>Pre-auth keys</h2>
-    <span class="badge">{{len .PreAuthKeys}}</span>
+    {{if .ShowAll}}
+    <a class="small" href="{{.BasePath}}/keys">Only usable keys</a>
+    {{else if .HiddenKeys}}
+    <a class="small" href="{{.BasePath}}/keys?all=1">Show {{.HiddenKeys}} used or expired</a>
+    {{end}}
   </div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>ID</th><th>User</th><th>Key</th><th>Flags</th><th>Tags</th><th>Expires</th><th>Actions</th></tr></thead>
+      <thead><tr><th>ID</th><th>User</th><th>Key</th><th>State</th><th>Tags</th><th>Expires</th><th>Actions</th></tr></thead>
       <tbody>
       {{range .PreAuthKeys}}
       <tr>
         <td class="num muted">{{.ID}}</td>
         <td>{{if .User}}{{.User.Name}}{{else}}<span class="muted">tag-only</span>{{end}}</td>
         <td><code>{{.MaskedKey}}</code></td>
-        <td class="tag-list">
+        <td><div class="tag-list">
+          {{if .IsExpired $.Now}}<span class="badge danger">expired</span>{{else if .Usable $.Now}}<span class="badge ok">usable</span>{{else}}<span class="badge">used</span>{{end}}
           {{if .Ephemeral}}<span class="badge info">ephemeral</span>{{end}}
           {{if .Reusable}}<span class="badge">reusable</span>{{end}}
-          {{if .Used}}<span class="badge">used</span>{{end}}
-          {{if .IsExpired $.Now}}<span class="badge danger">expired</span>{{else}}<span class="badge ok">active</span>{{end}}
-        </td>
-        <td class="tag-list">{{range .ACLTags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">—</span>{{end}}</td>
+        </div></td>
+        <td><div class="tag-list">{{range .ACLTags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">—</span>{{end}}</div></td>
         <td class="small muted">{{fmtTime .Expiration}}</td>
         <td class="actions">
-          {{if not (.IsExpired $.Now)}}
+          {{if .Usable $.Now}}
           <form class="inline" method="post" action="{{$.BasePath}}/keys/preauth/expire">
             <input type="hidden" name="id" value="{{.ID}}">
             <button class="quiet xs" type="submit">Expire</button>
@@ -76,7 +79,7 @@
         </td>
       </tr>
       {{else}}
-      <tr><td colspan="7" class="muted">No pre-auth keys.</td></tr>
+      <tr><td colspan="7" class="muted">{{if .HiddenKeys}}No usable pre-auth keys.{{else}}No pre-auth keys.{{end}}</td></tr>
       {{end}}
       </tbody>
     </table>

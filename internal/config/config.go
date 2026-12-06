@@ -6,6 +6,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -26,10 +28,19 @@ type Config struct {
 	Grants    GrantsConfig    `yaml:"grants"`
 }
 
+// ListenSystemd is the listen value that takes the socket systemd passes (socket activation).
+const ListenSystemd = "systemd"
+
 // AuthConfig controls reverse-proxy authentication.
 type AuthConfig struct {
 	UserHeader string `yaml:"user_header"`
-	DevUser    string `yaml:"dev_user"`
+	// DevUser names the person of requests without the header, for local development only:
+	// it is refused unless headpit listens on a loopback TCP address.
+	DevUser string `yaml:"dev_user"`
+	// TrustedProxies are the addresses (CIDRs) whose identity header headpit believes. A TCP
+	// listener on anything but loopback needs them: else anyone who reaches it could name
+	// themselves in the header.
+	TrustedProxies []string `yaml:"trusted_proxies"`
 }
 
 // HeadscaleConfig holds connection and read-only file settings for Headscale.
@@ -45,6 +56,8 @@ type HeadscaleConfig struct {
 type SSHConfig struct {
 	PendingFile   string        `yaml:"pending_file"`
 	PendingWindow time.Duration `yaml:"pending_window"`
+	// DecisionsFile keeps the approvals and refusals across restarts (optional).
+	DecisionsFile string `yaml:"decisions_file"`
 }
 
 // GrantsConfig controls temporary root grants compatible with headscale-policy.
@@ -86,7 +99,9 @@ func Load(path string) (Config, error) {
 			return Config{}, fmt.Errorf("parse config %s: %w", path, err)
 		}
 	}
-	applyEnv(&cfg)
+	if err := applyEnv(&cfg); err != nil {
+		return Config{}, err
+	}
 	cfg.normalize()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -94,7 +109,7 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
-func applyEnv(cfg *Config) {
+func applyEnv(cfg *Config) error {
 	setStr := func(env string, dst *string) {
 		if v, ok := os.LookupEnv(env); ok && v != "" {
 			*dst = v
@@ -112,13 +127,20 @@ func applyEnv(cfg *Config) {
 	setStr("HEADPIT_HEADSCALE_CONFIG_FILE", &cfg.Headscale.ConfigFile)
 	setStr("HEADPIT_HEADSCALE_POLICY_FILE", &cfg.Headscale.PolicyFile)
 	setStr("HEADPIT_PENDING_FILE", &cfg.SSH.PendingFile)
+	setStr("HEADPIT_DECISIONS_FILE", &cfg.SSH.DecisionsFile)
 	setStr("HEADPIT_GRANTS_DIR", &cfg.Grants.Dir)
 	setStr("HEADPIT_GRANTS_SETTINGS_FILE", &cfg.Grants.SettingsFile)
-	if v := os.Getenv("HEADPIT_PENDING_WINDOW"); v != "" {
-		if d, err := time.ParseDuration(v); err == nil {
-			cfg.SSH.PendingWindow = d
-		}
+	if v := os.Getenv("HEADPIT_TRUSTED_PROXIES"); v != "" {
+		cfg.Auth.TrustedProxies = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })
 	}
+	if v := os.Getenv("HEADPIT_PENDING_WINDOW"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return fmt.Errorf("HEADPIT_PENDING_WINDOW %q: %w", v, err)
+		}
+		cfg.SSH.PendingWindow = d
+	}
+	return nil
 }
 
 func (c *Config) normalize() {
@@ -147,6 +169,16 @@ func (c Config) Validate() error {
 	var errs []error
 	if strings.TrimSpace(c.Listen) == "" {
 		errs = append(errs, errors.New("listen must not be empty"))
+	}
+	if _, err := c.TrustedNets(); err != nil {
+		errs = append(errs, err)
+	}
+	if c.Auth.DevUser != "" && !c.ListensOnLoopback() {
+		errs = append(errs, fmt.Errorf("auth.dev_user only works with a loopback TCP listen address, not %q", c.Listen))
+	}
+	if c.ListensOnNetwork() && len(c.Auth.TrustedProxies) == 0 {
+		errs = append(errs, fmt.Errorf(
+			"listen %q reaches beyond loopback: set auth.trusted_proxies to the proxy's addresses", c.Listen))
 	}
 	if c.BasePath != "" && !strings.HasPrefix(c.BasePath, "/") {
 		errs = append(errs, fmt.Errorf("base_path %q must start with / or be empty", c.BasePath))
@@ -189,6 +221,54 @@ func (c Config) CheckFiles() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// ListensOnLoopback reports whether Listen is a TCP address on the loopback interface.
+func (c Config) ListensOnLoopback() bool {
+	host, ok := c.tcpHost()
+	if !ok {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.IsLoopback()
+}
+
+// ListensOnNetwork reports whether Listen is a TCP address others than local processes reach.
+func (c Config) ListensOnNetwork() bool {
+	_, ok := c.tcpHost()
+	return ok && !c.ListensOnLoopback()
+}
+
+func (c Config) tcpHost() (string, bool) {
+	if c.Listen == ListenSystemd || strings.HasPrefix(c.Listen, "unix:") {
+		return "", false
+	}
+	host, _, err := net.SplitHostPort(c.Listen)
+	if err != nil {
+		return "", false
+	}
+	return host, true
+}
+
+// TrustedNets parses auth.trusted_proxies (addresses or CIDRs).
+func (c Config) TrustedNets() ([]netip.Prefix, error) {
+	nets := make([]netip.Prefix, 0, len(c.Auth.TrustedProxies))
+	for _, raw := range c.Auth.TrustedProxies {
+		raw = strings.TrimSpace(raw)
+		if p, err := netip.ParsePrefix(raw); err == nil {
+			nets = append(nets, p.Masked())
+			continue
+		}
+		addr, err := netip.ParseAddr(raw)
+		if err != nil {
+			return nil, fmt.Errorf("auth.trusted_proxies: %q is neither an address nor a CIDR", raw)
+		}
+		nets = append(nets, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	return nets, nil
 }
 
 // GrantsEnabled reports whether temporary root grants are configured.

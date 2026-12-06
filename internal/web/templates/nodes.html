@@ -5,7 +5,7 @@
     <p class="muted">{{len .Nodes}} of {{.Total}} registered mesh devices.</p>
   </div>
   <div class="actions">
-    <input type="search" placeholder="Filter by name, IP, user, tag…" value="{{.Query}}" data-node-search aria-label="Filter nodes">
+    <input type="search" placeholder="Filter nodes…" title="By name, address, person or tag" value="{{.Query}}" data-node-search aria-label="Filter nodes">
   </div>
 </div>
 
@@ -45,7 +45,7 @@
           {{if .IsEphemeral}}<span class="badge info">ephemeral</span>{{end}}
           {{if .IsExpired $.Now}}<span class="badge danger">expired</span>{{end}}
         </td>
-        <td>{{if .User}}{{.User.Name}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td>{{if .IsTagged}}<span class="muted">tagged</span>{{else if .User}}{{.User.Name}}{{else}}<span class="muted">—</span>{{end}}</td>
         <td>
           {{range .IPAddresses}}
           <div class="ip-chip">
@@ -60,8 +60,8 @@
           </div>
         </td>
         <td>
-          {{if .ApprovedRoutes}}<span class="badge ok">{{len .ApprovedRoutes}} approved</span>{{end}}
-          {{if .PendingRoutes}}<span class="badge warn">{{len .PendingRoutes}} pending</span>{{end}}
+          {{if .ApprovedRoutes}}<span class="badge ok">{{routeCount .ApprovedRoutes}} approved</span>{{end}}
+          {{if .PendingRoutes}}<span class="badge warn">{{routeCount .PendingRoutes}} pending</span>{{end}}
           {{if and (not .ApprovedRoutes) (not .PendingRoutes)}}<span class="muted small">—</span>{{end}}
         </td>
         <td class="muted small">{{if .Online}}<span class="badge ok">online</span>{{else}}{{ago .LastSeen $.Now}}{{end}}</td>

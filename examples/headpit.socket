@@ -1,0 +1,13 @@
+# headpit's socket: systemd makes it, so only nginx's group connects. Another process on the
+# host cannot reach headpit and name itself in the identity header.
+[Unit]
+Description=headpit's socket for nginx
+
+[Socket]
+ListenStream=/run/headpit.sock
+SocketUser=root
+SocketGroup=www-data
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target

@@ -82,6 +82,12 @@ func (k PreAuthKey) IsExpired(now time.Time) bool {
 	return !t.After(now)
 }
 
+// Usable reports whether a device can still join with the key: not expired, and either
+// reusable or not used yet.
+func (k PreAuthKey) Usable(now time.Time) bool {
+	return !k.IsExpired(now) && (k.Reusable || !k.Used)
+}
+
 // MaskedKey returns a safe preview of the key for listings.
 func (k PreAuthKey) MaskedKey() string {
 	if len(k.Key) <= 18 {
@@ -174,6 +180,39 @@ func (n Node) PendingRoutes() []string {
 		}
 	}
 	return out
+}
+
+// Exit routes: a device offers itself as an exit node with both, and Tailscale uses it only with both.
+const (
+	ExitRouteV4 = "0.0.0.0/0"
+	ExitRouteV6 = "::/0"
+)
+
+// IsExitRoute reports whether route is one of the two exit routes.
+func IsExitRoute(route string) bool {
+	return route == ExitRouteV4 || route == ExitRouteV6
+}
+
+// CountRoutes counts routes as people see them: the two exit routes are one exit node.
+func CountRoutes(routes []string) int {
+	n, exit := 0, false
+	for _, r := range routes {
+		if IsExitRoute(r) {
+			exit = true
+			continue
+		}
+		n++
+	}
+	if exit {
+		n++
+	}
+	return n
+}
+
+// IsTagged reports whether the node belongs to its tags rather than to a person (Headscale
+// then names its user tagged-devices).
+func (n Node) IsTagged() bool {
+	return len(n.Tags) > 0
 }
 
 // IsServer reports whether the node carries tag:server.
