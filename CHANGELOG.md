@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-06
+
 ### Added
 
 - `listen: systemd` takes the socket of a systemd `.socket` unit, which can limit who connects
