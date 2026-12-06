@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -227,12 +228,29 @@ func (s *Server) person(r *http.Request) string {
 		return ""
 	}
 	if v := strings.TrimSpace(r.Header.Get(s.cfg.Auth.UserHeader)); v != "" {
+		if !s.inRequiredGroup(r) {
+			return ""
+		}
 		return v
 	}
 	if s.cfg.Auth.DevUser != "" {
 		return s.cfg.Auth.DevUser
 	}
 	return ""
+}
+
+// inRequiredGroup reports whether the person is in one of auth.required_groups (true when
+// none are required).
+func (s *Server) inRequiredGroup(r *http.Request) bool {
+	if len(s.cfg.Auth.RequiredGroups) == 0 {
+		return true
+	}
+	for _, g := range strings.Split(r.Header.Get(s.cfg.Auth.GroupsHeader), ",") {
+		if slices.Contains(s.cfg.Auth.RequiredGroups, strings.TrimSpace(g)) {
+			return true
+		}
+	}
+	return false
 }
 
 // fromTrustedProxy reports whether the request came from a proxy whose identity header counts.
@@ -257,7 +275,12 @@ func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.person(r) == "" {
 			w.Header().Set("Cache-Control", "no-store")
-			http.Error(w, "Only through the reverse proxy, signed in.", http.StatusForbidden)
+			msg := "Only through the reverse proxy, signed in."
+			if r.Header.Get(s.cfg.Auth.UserHeader) != "" && !s.inRequiredGroup(r) {
+				msg = "Signed in, but not in a group that may use headpit (" +
+					strings.Join(s.cfg.Auth.RequiredGroups, ", ") + ")."
+			}
+			http.Error(w, msg, http.StatusForbidden)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")

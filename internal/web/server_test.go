@@ -490,3 +490,43 @@ func TestExitNodeIsOneRoute(t *testing.T) {
 		t.Errorf("approvedRoutes = %v", got)
 	}
 }
+
+func TestRequiredGroups(t *testing.T) {
+	srv, _ := newTestServer(t, "file")
+	srv.cfg.Auth.RequiredGroups = []string{"admins"}
+
+	for _, tc := range []struct {
+		groups string
+		want   int
+	}{
+		{"family, admins", http.StatusOK},
+		{"admins", http.StatusOK},
+		{"family,two_factor", http.StatusForbidden},
+		{"", http.StatusForbidden},
+		{"administrators", http.StatusForbidden},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/admin/nodes", nil)
+		req.Header.Set("Remote-User", "dawid")
+		if tc.groups != "" {
+			req.Header.Set("Remote-Groups", tc.groups)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Errorf("groups %q: GET = %d, want %d", tc.groups, rec.Code, tc.want)
+		}
+	}
+
+	// A form needs the group too, not only the pages.
+	form := url.Values{"host": {"photos"}, "minutes": {"30"}}
+	req := httptest.NewRequest(http.MethodPost, "/admin/grants/grant", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Remote-User", "dawid")
+	req.Header.Set("Remote-Groups", "family")
+	req.Header.Set("Origin", "https://mesh.example.org")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "admins") {
+		t.Errorf("grant without the group = %d %q", rec.Code, rec.Body.String())
+	}
+}

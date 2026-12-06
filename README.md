@@ -38,6 +38,8 @@ Tailscale SSH check approvals and temporary root grants.
   TCP address beyond loopback (a container) needs `auth.trusted_proxies`, the proxy's addresses;
   other senders' headers are ignored. `auth.dev_user` (a person for requests without the header,
   for development) works only on a loopback address.
+- **Groups of its own:** with `auth.required_groups`, only a person in one of them (in the proxy's
+  `Remote-Groups`) gets in, also when the proxy's rule lets more people through.
 - **CSRF protection:** every `POST` checks `Origin` (or `Referer`) against `public_url`.
 - **Strict headers:** sends `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and a strict `Content-Security-Policy`
@@ -57,6 +59,8 @@ See [examples/headpit.yml](examples/headpit.yml) and [examples/headpit.service](
 | `public_url`             | `HEADPIT_PUBLIC_URL`            | Public origin used for `Origin` CSRF checks               |
 | `auth.user_header`       | `HEADPIT_USER_HEADER`           | Trusted proxy header naming the admin (`Remote-User`)     |
 | `auth.trusted_proxies`   | `HEADPIT_TRUSTED_PROXIES`       | Proxy addresses or CIDRs, for a non-loopback TCP listen   |
+| `auth.groups_header`     | `HEADPIT_GROUPS_HEADER`         | Header with the person's groups (`Remote-Groups`)         |
+| `auth.required_groups`   | `HEADPIT_REQUIRED_GROUPS`       | Groups that may use headpit (any one; default: no check)  |
 | `headscale.url`          | `HEADPIT_HEADSCALE_URL`         | Headscale API URL (`http://127.0.0.1:8380`)               |
 | `headscale.api_key_file` | `HEADPIT_API_KEY_FILE`          | Path to Headscale API key (or `CREDENTIALS_DIRECTORY`)    |
 | `headscale.config_file`  | `HEADPIT_HEADSCALE_CONFIG_FILE` | Optional read-only Headscale `config.yaml`                |

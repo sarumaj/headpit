@@ -8,6 +8,9 @@ public_url: https://mesh.example.org
 auth:
   # Reverse-proxy header set by nginx/Authelia forward authentication.
   user_header: Remote-User
+  # Only a person in one of these groups (the proxy's Remote-Groups) gets in.
+  groups_header: Remote-Groups
+  required_groups: [admins]
 
 headscale:
   url: http://127.0.0.1:8380

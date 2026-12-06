@@ -12,6 +12,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   to the proxy's group (`examples/headpit.socket`).
 - `auth.trusted_proxies`: the identity header counts only from these addresses; a TCP listener
   beyond loopback needs them.
+- `auth.required_groups`: only a person in one of these groups (the proxy's `Remote-Groups`)
+  gets in, a check of headpit's own behind the proxy's.
 - `ssh.decisions_file` keeps approvals and refusals across restarts, so a decided session no
   longer shows as waiting again.
 - Waiting sessions name the person whose device asks; on a phone they are cards with the
