@@ -1,0 +1,148 @@
+{{template "head" .}}
+<div class="page-head">
+  <div>
+    <h1>SSH approvals &amp; root grants</h1>
+    <p class="muted">Approve waiting Tailscale SSH sessions and grant time-limited root access to individual servers.</p>
+  </div>
+  {{if .FocusID}}<a class="button secondary small" href="{{.BasePath}}/ssh">Show all waiting sessions</a>{{end}}
+</div>
+
+{{if .APIError}}
+<div class="notice danger" role="alert"><p><strong>Headscale API error:</strong> {{.APIError}}</p></div>
+{{end}}
+
+<section class="panel {{if .Pending}}urgent{{end}}">
+  <div class="panel-head">
+    <h2>Waiting SSH sessions</h2>
+    {{if .PendingEnabled}}<span class="badge info">Live updates</span>{{else}}<span class="badge">Log reader not configured</span>{{end}}
+  </div>
+  <p class="small muted">An approval lets that device connect to that server for the policy's check period, as any account the policy allows then (root only while a grant runs).</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Since</th><th>From</th><th>Account @ server</th><th>Auth ID</th><th>Decision</th></tr></thead>
+      <tbody>
+      {{range .Pending}}
+      <tr>
+        <td class="num">{{clock .Time}} <span class="muted small">({{agoTime .Time $.Now}})</span></td>
+        <td>{{.SrcLabel}}</td>
+        <td><strong>{{.User}}</strong>@{{.DstLabel}}</td>
+        <td><code>{{shortKey .ID}}</code> <button type="button" class="copy-btn" data-copy="{{.ID}}">Copy</button></td>
+        <td class="actions">
+          <form class="inline" method="post" action="{{$.BasePath}}/ssh/approve">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <button class="ok small" type="submit">Approve</button>
+          </form>
+          <form class="inline" method="post" action="{{$.BasePath}}/ssh/reject">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <button class="danger small" type="submit">Refuse</button>
+          </form>
+        </td>
+      </tr>
+      {{else}}
+      <tr>
+        <td colspan="5" class="muted">
+          {{if .FocusID}}
+            <code>{{.FocusID}}</code> was not found in the recent waiting log (already decided, or the client stopped waiting).
+          {{else}}
+            No SSH sessions waiting for approval right now.
+          {{end}}
+        </td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  {{if and .FocusValid (not .FocusMatched)}}
+  <div class="notice info">
+    <p>You can still send a decision directly to Headscale for <code>{{.FocusID}}</code>:</p>
+    <div class="actions">
+      <form class="inline" method="post" action="{{.BasePath}}/ssh/approve">
+        <input type="hidden" name="id" value="{{.FocusID}}">
+        <button class="ok small" type="submit">Approve {{shortKey .FocusID}}</button>
+      </form>
+      <form class="inline" method="post" action="{{.BasePath}}/ssh/reject">
+        <input type="hidden" name="id" value="{{.FocusID}}">
+        <button class="danger small" type="submit">Refuse</button>
+      </form>
+    </div>
+  </div>
+  {{end}}
+
+  <form class="form-row" method="get" action="{{.BasePath}}/approve">
+    <label class="field">Decide by Auth ID
+      <input type="text" name="id" value="{{.FocusID}}" placeholder="hskey-authreq-…" required>
+    </label>
+    <button class="secondary" type="submit">Inspect</button>
+  </form>
+</section>
+
+{{if .GrantsEnabled}}
+<section class="panel" id="grants">
+  <div class="panel-head">
+    <h2>Temporary root grants</h2>
+    <span class="badge {{if .Grants}}warn{{end}}">{{len .Grants}} active</span>
+  </div>
+  <p class="small muted">Writes a time-bounded grant for <code>headscale-policy</code> (max {{.GrantSettings.MaxMinutes}} minutes). Every root SSH session still waits for an explicit approval above.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Server</th><th>Active until</th><th>Granted by</th><th></th></tr></thead>
+      <tbody>
+      {{range .Grants}}
+      <tr>
+        <td><strong>{{.Host}}</strong></td>
+        <td class="num">{{clock .Until}} <span class="muted small">({{until .Until $.Now}})</span></td>
+        <td>{{.By}}</td>
+        <td>
+          <form class="inline" method="post" action="{{$.BasePath}}/grants/revoke">
+            <input type="hidden" name="host" value="{{.Host}}">
+            <button class="danger small" type="submit">Revoke</button>
+          </form>
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="4" class="muted">None active: only the unprivileged debug account is permitted.</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  <form class="form-row" method="post" action="{{.BasePath}}/grants/grant">
+    <label class="field">Server
+      <select name="host" required>
+        {{range .GrantSettings.Hosts}}
+        <option value="{{.}}">{{.}}</option>
+        {{end}}
+      </select>
+    </label>
+    <label class="field">Duration (minutes)
+      <input type="number" name="minutes" min="1" max="{{.GrantSettings.MaxMinutes}}" value="30" required>
+    </label>
+    <button type="submit">Grant root</button>
+  </form>
+</section>
+{{end}}
+
+{{if .Recent}}
+<section class="panel">
+  <h2>Recent decisions</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Time</th><th>Decision</th><th>By</th><th>Target</th><th>Auth ID</th></tr></thead>
+      <tbody>
+      {{range .Recent}}
+      <tr>
+        <td class="num">{{clock .At}}</td>
+        <td><span class="badge {{if eq .Action "approved"}}ok{{else}}danger{{end}}">{{.Action}}</span></td>
+        <td>{{.By}}</td>
+        <td>{{if .DstLabel}}{{if .User}}<strong>{{.User}}</strong>@{{end}}{{.DstLabel}}{{if .SrcLabel}} <span class="muted small">from {{.SrcLabel}}</span>{{end}}{{else}}—{{end}}</td>
+        <td><code>{{shortKey .ID}}</code></td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+{{template "foot" .}}

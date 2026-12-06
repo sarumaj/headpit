@@ -1,0 +1,43 @@
+{
+  "version": "0.2",
+  "language": "en,en-GB",
+  "words": [
+    "Authelia",
+    "authreq",
+    "ciepiela",
+    "cspell",
+    "dawid",
+    "DERP",
+    "forgejo",
+    "gofmt",
+    "golangci",
+    "govulncheck",
+    "Headplane",
+    "headplane",
+    "Headscale",
+    "headscale",
+    "headpit",
+    "Headpit",
+    "healthz",
+    "hskey",
+    "httptest",
+    "HuJSON",
+    "hujson",
+    "MagicDNS",
+    "markdownlint",
+    "mkey",
+    "nodekey",
+    "nosniff",
+    "preauth",
+    "Preauth",
+    "Referer",
+    "renovate",
+    "Tailscale",
+    "tailscale",
+    "tailscaled"
+  ],
+  "ignorePaths": [
+    "LICENSE",
+    "go.sum"
+  ]
+}

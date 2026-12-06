@@ -1,0 +1,73 @@
+# headpit
+
+A lightweight, self-contained Go web interface for [Headscale](https://headscale.net) (v0.29+).
+Built to replace both Headplane and separate approval scripts in a single static binary with zero
+JavaScript build pipeline, strict reverse-proxy authentication, and first-class support for
+Tailscale SSH check approvals and temporary root grants.
+
+## Features
+
+- **Overview:** live online/offline node counts, urgent pending Tailscale SSH approval banner,
+  active temporary root grants, one-click 1-hour ephemeral debug key generator, and active
+  temporary/offline device lists.
+- **SSH approvals & root grants (`/ssh`, `/approve/<id>`):**
+  - Parses Headscale's `SSH check pending` log lines and polls live every 3 seconds.
+  - Approve or refuse sessions via Headscale's `/api/v1/auth/approve` and `/api/v1/auth/reject`
+    endpoints, or inspect any `hskey-authreq-...` ID directly.
+  - Optional time-bounded root grant files compatible with `headscale-policy` (`<host>.json`,
+    atomic writes).
+- **Nodes (`/nodes`, `/nodes/<id>`):** filter by online/offline/servers/ephemeral/pending routes,
+  instant search, register devices (`hskey-authreq-...` or `mkey:...`), rename, edit ACL tags,
+  approve subnet and exit routes, expire or disable expiry, and delete nodes.
+- **Users (`/users`):** list with node counts, create, rename, and delete users.
+- **Keys (`/keys`):** create, expire, and delete pre-auth keys (ephemeral, reusable, ACL tags) and
+  API keys, showing newly generated secrets exactly once.
+- **Policy (`/policy`):** read-only viewer in `file` mode, live HuJSON editor in `database` mode,
+  and policy validation via `/api/v1/policy/check`.
+- **Settings & operations (`/settings`, `/healthz`, `/metrics`):** Headscale health and latency,
+  read-only parsed `config.yaml` (with secrets redacted), node IP backfill, and Prometheus metrics.
+
+## Security model
+
+- **No built-in login or session cookies:** `headpit` expects a reverse proxy (such as nginx with
+  Authelia forward authentication) to authenticate every request and set `Remote-User`. Requests
+  without that header receive `403 Forbidden` (unless `auth.dev_user` is explicitly set for local
+  development).
+- **CSRF protection:** every `POST` checks `Origin` (or `Referer`) against `public_url`.
+- **Strict headers:** sends `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and a strict `Content-Security-Policy`
+  with no inline scripts or styles.
+- **Least privilege:** reloads the Headscale API key dynamically from disk (compatible with systemd
+  `LoadCredential=`), never needs Docker socket access, and writes only the optional grants
+  directory.
+
+## Configuration
+
+See [examples/headpit.yml](examples/headpit.yml) and [examples/headpit.service](examples/headpit.service).
+
+| Key                      | Environment override            | Description                                              |
+| ------------------------ | ------------------------------- | -------------------------------------------------------- |
+| `listen`                 | `HEADPIT_LISTEN`                | TCP address (`127.0.0.1:3380`) or `unix:/path/to.sock`   |
+| `base_path`              | `HEADPIT_BASE_PATH`             | URL prefix (`/admin` or empty for `/`)                   |
+| `public_url`             | `HEADPIT_PUBLIC_URL`            | Public origin used for `Origin` CSRF checks              |
+| `auth.user_header`       | `HEADPIT_USER_HEADER`           | Trusted proxy header naming the admin (`Remote-User`)    |
+| `headscale.url`          | `HEADPIT_HEADSCALE_URL`         | Headscale API URL (`http://127.0.0.1:8380`)              |
+| `headscale.api_key_file` | `HEADPIT_API_KEY_FILE`          | Path to Headscale API key (or `CREDENTIALS_DIRECTORY`)   |
+| `headscale.config_file`  | `HEADPIT_HEADSCALE_CONFIG_FILE` | Optional read-only Headscale `config.yaml`               |
+| `headscale.policy_file`  | `HEADPIT_HEADSCALE_POLICY_FILE` | Optional read-only Headscale `policy.hujson`             |
+| `ssh.pending_file`       | `HEADPIT_PENDING_FILE`          | Optional file with Headscale `SSH check pending` lines   |
+| `grants.dir`             | `HEADPIT_GRANTS_DIR`            | Optional directory for `<host>.json` root grants         |
+| `grants.settings_file`   | `HEADPIT_GRANTS_SETTINGS_FILE`  | Optional `policy-settings.json` (`hosts`, `max_minutes`) |
+
+## Running
+
+Validate a configuration file and its referenced credentials before starting:
+
+```sh
+headpit check -config /etc/headpit/config.yml
+headpit serve -config /etc/headpit/config.yml
+```
+
+## Licence
+
+Licensed under the [GNU General Public License v3.0 or later](LICENSE).

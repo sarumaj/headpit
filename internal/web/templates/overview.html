@@ -1,0 +1,186 @@
+{{template "head" .}}
+<div class="page-head">
+  <div>
+    <h1>Mesh overview</h1>
+    <p class="muted">Devices, waiting Tailscale SSH approvals, temporary root grants, and keys.</p>
+  </div>
+  <div class="actions">
+    <a class="button secondary small" href="{{.BasePath}}/nodes">All nodes</a>
+    <a class="button small" href="{{.BasePath}}/keys">Create key</a>
+  </div>
+</div>
+
+{{if .APIError}}
+<div class="notice danger" role="alert"><p><strong>Headscale API unreachable:</strong> {{.APIError}}</p></div>
+{{end}}
+
+<section class="stats" aria-label="Mesh summary">
+  <a class="stat {{if gt .NodesOnline 0}}ok{{end}}" href="{{.BasePath}}/nodes?filter=online">
+    <span class="value" data-live-online>{{.NodesOnline}} / {{.NodesTotal}}</span>
+    <span class="label">Nodes online</span>
+  </a>
+  <a class="stat {{if gt .PendingCount 0}}warn{{end}}" href="{{.BasePath}}/ssh">
+    <span class="value">{{.PendingCount}}</span>
+    <span class="label">Pending SSH</span>
+  </a>
+  {{if .GrantsEnabled}}
+  <a class="stat {{if gt .GrantsCount 0}}warn{{end}}" href="{{.BasePath}}/ssh#grants">
+    <span class="value">{{.GrantsCount}}</span>
+    <span class="label">Active root grants</span>
+  </a>
+  {{end}}
+  <a class="stat" href="{{.BasePath}}/users">
+    <span class="value">{{.UsersTotal}}</span>
+    <span class="label">Users</span>
+  </a>
+  <a class="stat {{if gt .PendingRoutes 0}}warn{{end}}" href="{{.BasePath}}/nodes?filter=routes">
+    <span class="value">{{.PendingRoutes}}</span>
+    <span class="label">Routes awaiting approval</span>
+  </a>
+</section>
+
+{{if .Pending}}
+<section class="panel urgent">
+  <div class="panel-head">
+    <h2>SSH sessions waiting for approval</h2>
+    <a class="button quiet small" href="{{.BasePath}}/ssh">Open SSH &amp; Root</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Since</th><th>From</th><th>Account @ server</th><th>Auth ID</th><th>Decision</th></tr></thead>
+      <tbody>
+      {{range .Pending}}
+      <tr>
+        <td class="num">{{clock .Time}} <span class="muted small">({{agoTime .Time $.Now}})</span></td>
+        <td>{{.SrcLabel}}</td>
+        <td><strong>{{.User}}</strong>@{{.DstLabel}}</td>
+        <td><code>{{shortKey .ID}}</code></td>
+        <td class="actions">
+          <form class="inline" method="post" action="{{$.BasePath}}/ssh/approve">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <input type="hidden" name="redirect" value="{{$.BasePath}}/">
+            <button class="ok small" type="submit">Approve</button>
+          </form>
+          <form class="inline" method="post" action="{{$.BasePath}}/ssh/reject">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <input type="hidden" name="redirect" value="{{$.BasePath}}/">
+            <button class="danger small" type="submit">Refuse</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+
+<div class="grid-2">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Quick temporary debug key</h2>
+      <span class="badge info">1h · ephemeral</span>
+    </div>
+    <p class="small muted">One-time ephemeral key for <code>studio-debug connect</code> or a short-lived device.</p>
+    <form class="form-row" method="post" action="{{.BasePath}}/keys/preauth/create">
+      <input type="hidden" name="ephemeral" value="1">
+      <input type="hidden" name="expires_in" value="1h">
+      <input type="hidden" name="redirect" value="{{.BasePath}}/">
+      <label class="field">User
+        <select name="user" required>
+          {{range .Users}}
+          <option value="{{.ID}}" {{if eq .Name $.Person}}selected{{end}}>{{.Name}}</option>
+          {{end}}
+        </select>
+      </label>
+      <button type="submit">Generate 1h key</button>
+    </form>
+  </section>
+
+  {{if .GrantsEnabled}}
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Temporary root grants</h2>
+      <a class="small" href="{{.BasePath}}/ssh#grants">Manage</a>
+    </div>
+    {{if .Grants}}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Server</th><th>Until</th><th>By</th><th></th></tr></thead>
+        <tbody>
+        {{range .Grants}}
+        <tr>
+          <td><strong>{{.Host}}</strong></td>
+          <td class="num">{{clock .Until}} <span class="muted small">({{until .Until $.Now}})</span></td>
+          <td>{{.By}}</td>
+          <td>
+            <form class="inline" method="post" action="{{$.BasePath}}/grants/revoke">
+              <input type="hidden" name="host" value="{{.Host}}">
+              <input type="hidden" name="redirect" value="{{$.BasePath}}/">
+              <button class="danger xs" type="submit">Revoke</button>
+            </form>
+          </td>
+        </tr>
+        {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="muted small">No active root grants: only the unprivileged debug account is allowed.</p>
+    {{end}}
+  </section>
+  {{end}}
+</div>
+
+{{if .EphemeralNodes}}
+<section class="panel">
+  <div class="panel-head">
+    <h2>Active temporary devices</h2>
+    <span class="badge info">{{len .EphemeralNodes}}</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Device</th><th>User</th><th>IP</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {{range .EphemeralNodes}}
+      <tr>
+        <td><a class="node-link" href="{{$.BasePath}}/nodes/{{.ID}}">{{.DisplayName}}</a></td>
+        <td>{{if .User}}{{.User.Name}}{{else}}—{{end}}</td>
+        <td>{{range .IPAddresses}}<span class="ip-chip">{{.}}</span> {{end}}</td>
+        <td>{{if .Online}}<span class="badge ok">online</span>{{else}}<span class="badge">offline</span>{{end}}</td>
+        <td>
+          <form class="inline" method="post" action="{{$.BasePath}}/nodes/{{.ID}}/delete" data-confirm="Remove temporary device {{.DisplayName}}?">
+            <button class="danger xs" type="submit">Disconnect</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+
+{{if .OfflineNodes}}
+<section class="panel">
+  <div class="panel-head">
+    <h2>Offline nodes</h2>
+    <span class="badge warn">{{len .OfflineNodes}}</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Device</th><th>Tags</th><th>Last seen</th></tr></thead>
+      <tbody>
+      {{range .OfflineNodes}}
+      <tr>
+        <td><a class="node-link" href="{{$.BasePath}}/nodes/{{.ID}}">{{.DisplayName}}</a></td>
+        <td class="tag-list">{{range .Tags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">none</span>{{end}}</td>
+        <td class="muted small">{{ago .LastSeen $.Now}}</td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+{{template "foot" .}}

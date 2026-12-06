@@ -1,0 +1,4 @@
+/headpit
+/dist/
+coverage.out
+*.test

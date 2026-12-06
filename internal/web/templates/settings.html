@@ -1,0 +1,61 @@
+{{template "head" .}}
+<div class="page-head">
+  <div>
+    <h1>Settings &amp; health</h1>
+    <p class="muted">Headscale API status, read-only server configuration, and maintenance tools.</p>
+  </div>
+</div>
+
+{{if .APIError}}
+<div class="notice danger" role="alert"><p><strong>Headscale API error:</strong> {{.APIError}}</p></div>
+{{end}}
+
+<div class="grid-2">
+  <section class="panel">
+    <h2>Health</h2>
+    <dl class="kv">
+      <dt>Headscale API</dt>
+      <dd>{{if .Healthy}}<span class="badge ok">healthy</span>{{else}}<span class="badge danger">unhealthy</span>{{end}} <span class="muted small">({{.LatencyMS}} ms)</span></dd>
+      <dt>Endpoint</dt>
+      <dd><code>{{.HeadscaleURL}}</code></dd>
+      <dt>headpit version</dt>
+      <dd><code>{{.Version}}</code></dd>
+      <dt>SSH log reader</dt>
+      <dd>{{if .PendingEnabled}}<span class="badge ok">configured</span>{{else}}<span class="badge">off</span>{{end}}</dd>
+      <dt>Root grants</dt>
+      <dd>{{if .GrantsEnabled}}<span class="badge ok">configured</span>{{else}}<span class="badge">off</span>{{end}}</dd>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <h2>Maintenance</h2>
+    <p class="small muted">Backfill missing IPv4/IPv6 addresses for existing nodes after changing IP prefixes in Headscale.</p>
+    <form method="post" action="{{.BasePath}}/nodes/backfill-ips" data-confirm="Run Headscale IP backfill across all nodes?">
+      <button class="secondary" type="submit">Backfill node IPs</button>
+    </form>
+  </section>
+</div>
+
+{{if .ConfigError}}
+<div class="notice warn"><p>Could not read Headscale config file: {{.ConfigError}}</p></div>
+{{end}}
+
+{{with .ServerConfig}}
+<section class="panel">
+  <h2>Headscale configuration (read-only)</h2>
+  <dl class="kv">
+    <dt>Server URL</dt><dd><code>{{.ServerURL}}</code></dd>
+    <dt>IP prefixes</dt><dd><code>{{.IPv4Prefix}}</code> {{if .IPv6Prefix}}· <code>{{.IPv6Prefix}}</code>{{end}} {{if .Allocation}}<span class="muted small">({{.Allocation}})</span>{{end}}</dd>
+    <dt>Embedded DERP</dt><dd>{{if .EmbeddedDERP}}<span class="badge ok">enabled</span> {{if .DERPRegionName}}<code>{{.DERPRegionName}}</code>{{end}}{{else}}<span class="badge">disabled</span>{{end}}</dd>
+    <dt>DNS / MagicDNS</dt><dd>{{if .MagicDNS}}<span class="badge ok">MagicDNS on</span>{{else}}<span class="badge">MagicDNS off</span>{{end}}{{if .BaseDomain}} · <code>{{.BaseDomain}}</code>{{end}}{{if .GlobalDNS}} · {{join .GlobalDNS ", "}}{{end}}</dd>
+    <dt>Policy mode</dt><dd><code>{{.PolicyMode}}</code>{{if .PolicyPath}} (<code>{{.PolicyPath}}</code>){{end}}</dd>
+    <dt>Database</dt><dd><code>{{.DatabaseType}}</code></dd>
+    <dt>Node expiry</dt><dd><code>{{if .NodeExpiry}}{{.NodeExpiry}}{{else}}default{{end}}</code>{{if .EphemeralTimeout}} · ephemeral timeout <code>{{.EphemeralTimeout}}</code>{{end}}</dd>
+  </dl>
+  <details>
+    <summary>Full config.yaml (secrets redacted)</summary>
+    <pre class="code-view"><code>{{.RedactedYAML}}</code></pre>
+  </details>
+</section>
+{{end}}
+{{template "foot" .}}

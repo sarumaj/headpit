@@ -1,0 +1,94 @@
+{{template "head" .}}
+<div class="page-head">
+  <div>
+    <h1>Nodes</h1>
+    <p class="muted">{{len .Nodes}} of {{.Total}} registered mesh devices.</p>
+  </div>
+  <div class="actions">
+    <input type="search" placeholder="Filter by name, IP, user, tag…" value="{{.Query}}" data-node-search aria-label="Filter nodes">
+  </div>
+</div>
+
+{{if .APIError}}
+<div class="notice danger" role="alert"><p><strong>Headscale API error:</strong> {{.APIError}}</p></div>
+{{end}}
+
+<div class="chips" aria-label="Node filters">
+  <a class="chip" href="{{.BasePath}}/nodes" {{if eq .Filter ""}}aria-current="true"{{end}}>All</a>
+  <a class="chip" href="{{.BasePath}}/nodes?filter=online" {{if eq .Filter "online"}}aria-current="true"{{end}}>Online</a>
+  <a class="chip" href="{{.BasePath}}/nodes?filter=offline" {{if eq .Filter "offline"}}aria-current="true"{{end}}>Offline</a>
+  <a class="chip" href="{{.BasePath}}/nodes?filter=servers" {{if eq .Filter "servers"}}aria-current="true"{{end}}>Servers</a>
+  <a class="chip" href="{{.BasePath}}/nodes?filter=ephemeral" {{if eq .Filter "ephemeral"}}aria-current="true"{{end}}>Ephemeral</a>
+  <a class="chip" href="{{.BasePath}}/nodes?filter=routes" {{if eq .Filter "routes"}}aria-current="true"{{end}}>Pending routes</a>
+</div>
+
+<section class="panel">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Device</th>
+          <th>User</th>
+          <th>IP addresses</th>
+          <th>Tags</th>
+          <th>Routes</th>
+          <th>Last seen</th>
+        </tr>
+      </thead>
+      <tbody>
+      {{range .Nodes}}
+      <tr data-node-row="{{.DisplayName}} {{.Name}} {{if .User}}{{.User.Name}}{{end}} {{join .IPAddresses " "}} {{join .Tags " "}}">
+        <td>
+          <span class="dot {{if .Online}}online{{end}}" title="{{if .Online}}Online{{else}}Offline{{end}}"></span>
+          <a class="node-link" href="{{$.BasePath}}/nodes/{{.ID}}">{{.DisplayName}}</a>
+          {{if and (ne .Name "") (ne .Name .DisplayName)}}<div class="small muted">{{.Name}}</div>{{end}}
+          {{if .IsEphemeral}}<span class="badge info">ephemeral</span>{{end}}
+          {{if .IsExpired $.Now}}<span class="badge danger">expired</span>{{end}}
+        </td>
+        <td>{{if .User}}{{.User.Name}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td>
+          {{range .IPAddresses}}
+          <div class="ip-chip">
+            <span>{{.}}</span>
+            <button type="button" class="copy-btn" data-copy="{{.}}">Copy</button>
+          </div>
+          {{end}}
+        </td>
+        <td>
+          <div class="tag-list">
+            {{range .Tags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">—</span>{{end}}
+          </div>
+        </td>
+        <td>
+          {{if .ApprovedRoutes}}<span class="badge ok">{{len .ApprovedRoutes}} approved</span>{{end}}
+          {{if .PendingRoutes}}<span class="badge warn">{{len .PendingRoutes}} pending</span>{{end}}
+          {{if and (not .ApprovedRoutes) (not .PendingRoutes)}}<span class="muted small">—</span>{{end}}
+        </td>
+        <td class="muted small">{{if .Online}}<span class="badge ok">online</span>{{else}}{{ago .LastSeen $.Now}}{{end}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="6" class="muted">No nodes match this filter.</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Register a device</h2>
+  <p class="small muted">Register a node using either a Tailscale auth request ID (<code>hskey-authreq-…</code>) or a machine/node key (<code>mkey:…</code> / <code>nodekey:…</code>).</p>
+  <form class="form-row" method="post" action="{{.BasePath}}/nodes/register">
+    <label class="field">User
+      <select name="user" required>
+        {{range .Users}}
+        <option value="{{.Name}}" {{if eq .Name $.Person}}selected{{end}}>{{.Name}}</option>
+        {{end}}
+      </select>
+    </label>
+    <label class="field">Node key or Auth ID
+      <input type="text" name="key" placeholder="hskey-authreq-… or mkey:…" required>
+    </label>
+    <button type="submit">Register</button>
+  </form>
+</section>
+{{template "foot" .}}

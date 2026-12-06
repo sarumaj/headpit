@@ -1,0 +1,116 @@
+{{template "head" .}}
+<div class="page-head">
+  <div>
+    <h1>
+      <span class="dot {{if .Node.Online}}online{{end}}"></span>
+      {{.Node.DisplayName}}
+    </h1>
+    <p class="muted">
+      Node #{{.Node.ID}}
+      {{if and (ne .Node.Name "") (ne .Node.Name .Node.DisplayName)}} · hostname <code>{{.Node.Name}}</code>{{end}}
+      {{if .Node.User}} · user <strong>{{.Node.User.Name}}</strong>{{end}}
+    </p>
+  </div>
+  <div class="actions">
+    <a class="button secondary small" href="{{.BasePath}}/nodes">Back to nodes</a>
+    <form class="inline" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/delete" data-confirm="Remove node {{.Node.DisplayName}} from the mesh? Active sessions will end.">
+      <button class="danger small" type="submit">Delete node</button>
+    </form>
+  </div>
+</div>
+
+<div class="grid-2">
+  <section class="panel">
+    <h2>Details</h2>
+    <dl class="kv">
+      <dt>Status</dt>
+      <dd>
+        {{if .Node.Online}}<span class="badge ok">online</span>{{else}}<span class="badge">offline · last seen {{ago .Node.LastSeen .Now}}</span>{{end}}
+        {{if .Node.IsEphemeral}}<span class="badge info">ephemeral</span>{{end}}
+        {{if .Node.IsExpired .Now}}<span class="badge danger">expired</span>{{end}}
+      </dd>
+      <dt>IP addresses</dt>
+      <dd>
+        {{range .Node.IPAddresses}}
+        <div class="ip-chip"><span>{{.}}</span> <button type="button" class="copy-btn" data-copy="{{.}}">Copy</button></div>
+        {{else}}—{{end}}
+      </dd>
+      <dt>Created</dt>
+      <dd>{{fmtTime .Node.CreatedAt}}</dd>
+      <dt>Key expiry</dt>
+      <dd>{{if .Node.HasExpiry}}{{fmtTime .Node.Expiry}} ({{untilStr .Node.Expiry .Now}}){{else}}Disabled (never expires){{end}}</dd>
+      <dt>Register method</dt>
+      <dd><code>{{.Node.RegisterMethod}}</code></dd>
+      <dt>Node key</dt>
+      <dd><code class="wrap">{{shortKey .Node.NodeKey}}</code></dd>
+      <dt>Machine key</dt>
+      <dd><code class="wrap">{{shortKey .Node.MachineKey}}</code></dd>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <h2>Rename &amp; tags</h2>
+    <form class="form-row" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/rename">
+      <label class="field">Given name
+        <input type="text" name="name" value="{{.Node.DisplayName}}" required>
+      </label>
+      <button class="secondary" type="submit">Rename</button>
+    </form>
+
+    <form class="form-stack" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/tags">
+      <label class="field">ACL tags
+        <input type="text" name="tags" value="{{.TagsText}}" placeholder="tag:server, tag:host-photos">
+        <span class="small muted">Comma or space separated. Leave empty to clear all tags.</span>
+      </label>
+      <div class="actions">
+        <button class="secondary" type="submit">Save tags</button>
+      </div>
+    </form>
+
+    <div class="actions">
+      <form class="inline" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/expire">
+        <input type="hidden" name="mode" value="disable">
+        <button class="quiet small" type="submit">Disable expiry</button>
+      </form>
+      <form class="inline" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/expire" data-confirm="Expire node {{.Node.DisplayName}} now? It will need to re-authenticate.">
+        <input type="hidden" name="mode" value="now">
+        <button class="danger small" type="submit">Expire now</button>
+      </form>
+    </div>
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Subnet &amp; exit routes</h2>
+    <span class="badge">{{len .Routes}} advertised</span>
+  </div>
+  {{if .Routes}}
+  <form class="form-stack" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/routes">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Approve</th><th>Route</th><th>Type</th><th>State</th></tr></thead>
+        <tbody>
+        {{range .Routes}}
+        <tr>
+          <td><input type="checkbox" name="routes" value="{{.Prefix}}" {{if .Approved}}checked{{end}}></td>
+          <td><code>{{.Prefix}}</code></td>
+          <td>{{if .ExitNode}}<span class="badge info">Exit node</span>{{else}}<span class="badge">Subnet</span>{{end}}</td>
+          <td>
+            {{if .Approved}}<span class="badge ok">approved</span>{{else}}<span class="badge warn">pending</span>{{end}}
+            {{if not .Available}}<span class="badge">not advertised</span>{{end}}
+          </td>
+        </tr>
+        {{end}}
+        </tbody>
+      </table>
+    </div>
+    <div class="actions">
+      <button type="submit">Save approved routes</button>
+    </div>
+  </form>
+  {{else}}
+  <p class="muted small">This node is not advertising any subnet or exit routes.</p>
+  {{end}}
+</section>
+{{template "foot" .}}

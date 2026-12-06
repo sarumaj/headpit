@@ -1,0 +1,10 @@
+version: "2"
+
+linters:
+  exclusions:
+    # golangci-lint v1 applied these exclusion sets by default; v2 made them opt-in.
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling

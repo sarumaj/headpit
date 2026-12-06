@@ -1,0 +1,26 @@
+# Example headpit configuration.
+listen: 127.0.0.1:3380
+base_path: /admin
+public_url: https://mesh.example.org
+
+auth:
+  # Reverse-proxy header set by nginx/Authelia forward authentication.
+  user_header: Remote-User
+
+headscale:
+  url: http://127.0.0.1:8380
+  # Relative paths resolve against systemd's CREDENTIALS_DIRECTORY.
+  api_key_file: api_key
+  config_file: /opt/headscale/config/config.yaml
+  policy_file: /opt/headscale/config/policy.hujson
+  timeout: 10s
+
+ssh:
+  # Optional: lines filtered from Headscale's log matching "SSH check pending".
+  pending_file: /run/headscale-pending/pending.log
+  pending_window: 15m
+
+grants:
+  # Optional: directory and settings JSON shared with headscale-policy.
+  dir: /srv/persist/headscale/grants
+  settings_file: /opt/headscale/policy-settings.json

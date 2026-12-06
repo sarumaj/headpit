@@ -1,0 +1,47 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · headpit</title>
+<link rel="icon" href="{{.BasePath}}/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{.BasePath}}/static/app.css">
+<script src="{{.BasePath}}/static/app.js" defer></script>
+</head>
+<body data-base-path="{{.BasePath}}" data-live="{{.Nav}}" data-pending-ids="{{.PendingIDs}}">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <a class="brand" href="{{.BasePath}}/"><img src="{{.BasePath}}/icon.svg" alt="" width="30" height="30"><span>headpit</span></a>
+  <nav class="nav" aria-label="Main">
+    <a href="{{.BasePath}}/" {{if eq .Nav "overview"}}aria-current="page"{{end}}>Overview</a>
+    <a href="{{.BasePath}}/ssh" {{if eq .Nav "ssh"}}aria-current="page"{{end}}>SSH &amp; Root <span class="count" data-live-pending {{if not .PendingCount}}hidden{{end}}>{{.PendingCount}}</span></a>
+    <a href="{{.BasePath}}/nodes" {{if eq .Nav "nodes"}}aria-current="page"{{end}}>Nodes</a>
+    <a href="{{.BasePath}}/users" {{if eq .Nav "users"}}aria-current="page"{{end}}>Users</a>
+    <a href="{{.BasePath}}/keys" {{if eq .Nav "keys"}}aria-current="page"{{end}}>Keys</a>
+    <a href="{{.BasePath}}/policy" {{if eq .Nav "policy"}}aria-current="page"{{end}}>Policy</a>
+    <a href="{{.BasePath}}/settings" {{if eq .Nav "settings"}}aria-current="page"{{end}}>Settings</a>
+  </nav>
+  <div class="user"><span class="avatar" aria-hidden="true">{{initial .Person}}</span><span>{{.Person}}</span></div>
+</header>
+<main id="main" class="page">
+{{with .Flash}}
+<div class="notice {{.Kind}}" role="status">
+  <p>{{.Text}}</p>
+  {{if .Secret}}
+  <div class="secret-box">
+    <code>{{.Secret}}</code>
+    <button type="button" class="copy-btn" data-copy="{{.Secret}}">Copy</button>
+  </div>
+  {{if .SecretHint}}<p class="small muted">{{.SecretHint}}</p>{{end}}
+  {{end}}
+</div>
+{{end}}
+{{end}}
+{{define "foot"}}</main>
+<footer class="footer">
+  <span>headpit {{.Version}}</span>
+  <span>Signed in as {{.Person}}</span>
+</footer>
+</body>
+</html>
+{{end}}

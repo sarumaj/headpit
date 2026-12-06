@@ -1,0 +1,67 @@
+{{template "head" .}}
+<div class="page-head">
+  <div>
+    <h1>Users</h1>
+    <p class="muted">{{len .Users}} Headscale user account(s).</p>
+  </div>
+</div>
+
+{{if .APIError}}
+<div class="notice danger" role="alert"><p><strong>Headscale API error:</strong> {{.APIError}}</p></div>
+{{end}}
+
+<section class="panel">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>ID</th><th>Name</th><th>Display / Email</th><th>Nodes</th><th>Created</th><th>Actions</th></tr></thead>
+      <tbody>
+      {{range .Users}}
+      <tr>
+        <td class="num muted">{{.ID}}</td>
+        <td><strong>{{.Name}}</strong>{{if .Provider}} <span class="badge">{{.Provider}}</span>{{end}}</td>
+        <td>
+          {{if .DisplayName}}{{.DisplayName}}{{end}}
+          {{if .Email}}<div class="small muted">{{.Email}}</div>{{end}}
+          {{if and (not .DisplayName) (not .Email)}}<span class="muted">—</span>{{end}}
+        </td>
+        <td class="num">{{.NodeCount}}</td>
+        <td class="muted small">{{fmtTime .CreatedAt}}</td>
+        <td class="actions">
+          <details>
+            <summary class="small">Rename</summary>
+            <form class="form-row" method="post" action="{{$.BasePath}}/users/{{.ID}}/rename">
+              <label class="field">New name
+                <input type="text" name="name" value="{{.Name}}" required>
+              </label>
+              <button class="secondary small" type="submit">Save</button>
+            </form>
+          </details>
+          <form class="inline" method="post" action="{{$.BasePath}}/users/{{.ID}}/delete" data-confirm="Delete user {{.Name}}? Headscale refuses deletion if the user still owns nodes.">
+            <button class="danger xs" type="submit">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="6" class="muted">No users found.</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Create user</h2>
+  <form class="form-row" method="post" action="{{.BasePath}}/users/create">
+    <label class="field">Username
+      <input type="text" name="name" placeholder="alice" required>
+    </label>
+    <label class="field">Display name (optional)
+      <input type="text" name="display_name" placeholder="Alice Example">
+    </label>
+    <label class="field">Email (optional)
+      <input type="email" name="email" placeholder="alice@example.org">
+    </label>
+    <button type="submit">Create user</button>
+  </form>
+</section>
+{{template "foot" .}}

@@ -1,0 +1,134 @@
+{{template "head" .}}
+<div class="page-head">
+  <div>
+    <h1>Pre-auth &amp; API keys</h1>
+    <p class="muted">Generate device join keys and manage Headscale API credentials.</p>
+  </div>
+</div>
+
+{{if .APIError}}
+<div class="notice danger" role="alert"><p><strong>Headscale API error:</strong> {{.APIError}}</p></div>
+{{end}}
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Create pre-auth key</h2>
+    <span class="badge info">Device join key</span>
+  </div>
+  <form class="form-stack" method="post" action="{{.BasePath}}/keys/preauth/create">
+    <div class="form-row">
+      <label class="field">User
+        <select name="user">
+          <option value="">(tag-only key)</option>
+          {{range .Users}}
+          <option value="{{.ID}}" {{if eq .Name $.Person}}selected{{end}}>{{.Name}}</option>
+          {{end}}
+        </select>
+      </label>
+      <label class="field">Expires in
+        <input type="text" name="expires_in" value="1h" placeholder="1h, 24h, 30d" required>
+      </label>
+      <label class="field">ACL tags (optional)
+        <input type="text" name="acl_tags" placeholder="tag:server">
+      </label>
+    </div>
+    <div class="actions">
+      <label class="check"><input type="checkbox" name="ephemeral" value="1" checked> Ephemeral (removed after disconnect)</label>
+      <label class="check"><input type="checkbox" name="reusable" value="1"> Reusable (multiple devices)</label>
+      <button type="submit">Create pre-auth key</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Pre-auth keys</h2>
+    <span class="badge">{{len .PreAuthKeys}}</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>ID</th><th>User</th><th>Key</th><th>Flags</th><th>Tags</th><th>Expires</th><th>Actions</th></tr></thead>
+      <tbody>
+      {{range .PreAuthKeys}}
+      <tr>
+        <td class="num muted">{{.ID}}</td>
+        <td>{{if .User}}{{.User.Name}}{{else}}<span class="muted">tag-only</span>{{end}}</td>
+        <td><code>{{.MaskedKey}}</code></td>
+        <td class="tag-list">
+          {{if .Ephemeral}}<span class="badge info">ephemeral</span>{{end}}
+          {{if .Reusable}}<span class="badge">reusable</span>{{end}}
+          {{if .Used}}<span class="badge">used</span>{{end}}
+          {{if .IsExpired $.Now}}<span class="badge danger">expired</span>{{else}}<span class="badge ok">active</span>{{end}}
+        </td>
+        <td class="tag-list">{{range .ACLTags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">—</span>{{end}}</td>
+        <td class="small muted">{{fmtTime .Expiration}}</td>
+        <td class="actions">
+          {{if not (.IsExpired $.Now)}}
+          <form class="inline" method="post" action="{{$.BasePath}}/keys/preauth/expire">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <button class="quiet xs" type="submit">Expire</button>
+          </form>
+          {{end}}
+          <form class="inline" method="post" action="{{$.BasePath}}/keys/preauth/delete" data-confirm="Delete pre-auth key #{{.ID}}?">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <button class="danger xs" type="submit">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="7" class="muted">No pre-auth keys.</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>API keys</h2>
+    <span class="badge">{{len .APIKeys}}</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>ID</th><th>Prefix</th><th>Created</th><th>Last seen</th><th>Expires</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+      {{range .APIKeys}}
+      <tr>
+        <td class="num muted">{{.ID}}</td>
+        <td><code>{{.Prefix}}</code></td>
+        <td class="small muted">{{fmtTime .CreatedAt}}</td>
+        <td class="small muted">{{ago .LastSeen $.Now}}</td>
+        <td class="small muted">{{fmtTime .Expiration}}</td>
+        <td>
+          {{if .IsExpired $.Now}}<span class="badge danger">expired</span>
+          {{else if expiresSoon . $.Now}}<span class="badge warn">expires in {{untilStr .Expiration $.Now}}</span>
+          {{else}}<span class="badge ok">valid</span>{{end}}
+        </td>
+        <td class="actions">
+          {{if not (.IsExpired $.Now)}}
+          <form class="inline" method="post" action="{{$.BasePath}}/keys/api/expire" data-confirm="Expire API key {{.Prefix}}?">
+            <input type="hidden" name="prefix" value="{{.Prefix}}">
+            <button class="quiet xs" type="submit">Expire</button>
+          </form>
+          {{end}}
+          <form class="inline" method="post" action="{{$.BasePath}}/keys/api/delete" data-confirm="Delete API key {{.Prefix}}?">
+            <input type="hidden" name="prefix" value="{{.Prefix}}">
+            <button class="danger xs" type="submit">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="7" class="muted">No API keys.</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  <form class="form-row" method="post" action="{{.BasePath}}/keys/api/create">
+    <label class="field">New API key lifetime
+      <input type="text" name="expires_in" value="90d" placeholder="30d, 90d, 365d" required>
+    </label>
+    <button class="secondary" type="submit">Create API key</button>
+  </form>
+</section>
+{{template "foot" .}}

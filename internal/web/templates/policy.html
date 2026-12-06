@@ -1,0 +1,45 @@
+{{template "head" .}}
+<div class="page-head">
+  <div>
+    <h1>ACL &amp; SSH policy</h1>
+    <p class="muted">
+      Mode: <strong>{{.Mode}}</strong>
+      {{if .UpdatedAt}} · updated {{fmtTime .UpdatedAt}}{{end}}
+    </p>
+  </div>
+  <div class="actions">
+    {{if .ReadOnly}}<span class="badge info">Read-only (file mode)</span>{{else}}<span class="badge ok">Editable (database mode)</span>{{end}}
+    {{if .GrantsEnabled}}<a class="button secondary small" href="{{.BasePath}}/ssh#grants">Manage root grants</a>{{end}}
+  </div>
+</div>
+
+{{if .APIError}}
+<div class="notice danger" role="alert"><p><strong>Headscale API error:</strong> {{.APIError}}</p></div>
+{{end}}
+
+{{if .ReadOnly}}
+<div class="notice info">
+  <p>Headscale runs with <code>policy.mode: file</code>. Edit the base policy in your configuration management; temporary root rules are added automatically via <a href="{{.BasePath}}/ssh#grants">Root grants</a>.</p>
+</div>
+{{end}}
+
+<section class="panel">
+  {{if .ReadOnly}}
+  <pre class="code-view"><code>{{.Policy}}</code></pre>
+  <form method="post" action="{{.BasePath}}/policy/check">
+    <input type="hidden" name="policy" value="{{.Policy}}">
+    <button class="secondary small" type="submit">Validate active policy</button>
+  </form>
+  {{else}}
+  <form class="form-stack" method="post" action="{{.BasePath}}/policy/save">
+    <label class="field">Policy (HuJSON)
+      <textarea class="code-editor" name="policy" spellcheck="false">{{.Policy}}</textarea>
+    </label>
+    <div class="actions">
+      <button type="submit">Save &amp; apply policy</button>
+      <button class="secondary" type="submit" formaction="{{.BasePath}}/policy/check">Validate only</button>
+    </div>
+  </form>
+  {{end}}
+</section>
+{{template "foot" .}}

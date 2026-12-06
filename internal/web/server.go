@@ -1,0 +1,395 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Package web serves headpit's HTML interface, JSON live-status endpoint, health check, and
+// Prometheus metrics.
+package web
+
+import (
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"git.ciepiela.org/dawid/headpit/internal/config"
+	"git.ciepiela.org/dawid/headpit/internal/grants"
+	"git.ciepiela.org/dawid/headpit/internal/headscale"
+	"git.ciepiela.org/dawid/headpit/internal/pending"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+//go:embed static/*
+var staticFS embed.FS
+
+const (
+	cspHeader = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+		"form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
+	flashTTL = 2 * time.Minute
+)
+
+// Flash holds a one-time status message (and optional one-time generated secret) shown after PRG.
+type Flash struct {
+	Kind       string // "ok", "warn", "danger", "info"
+	Text       string
+	Secret     string
+	SecretHint string
+	Person     string
+	Expires    time.Time
+}
+
+// Server serves headpit's HTTP routes.
+type Server struct {
+	cfg     config.Config
+	hs      *headscale.Client
+	pending *pending.Tracker
+	grants  *grants.Store
+	version string
+	logger  *slog.Logger
+	now     func() time.Time
+
+	pages map[string]*template.Template
+	mux   *http.ServeMux
+
+	flashMu sync.Mutex
+	flashes map[string]Flash
+}
+
+// New constructs a configured Server ready to handle HTTP requests.
+func New(
+	cfg config.Config,
+	hs *headscale.Client,
+	pend *pending.Tracker,
+	gr *grants.Store,
+	version string,
+	logger *slog.Logger,
+) (*Server, error) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	s := &Server{
+		cfg:     cfg,
+		hs:      hs,
+		pending: pend,
+		grants:  gr,
+		version: version,
+		logger:  logger,
+		now:     time.Now,
+		flashes: make(map[string]Flash),
+	}
+	if err := s.compileTemplates(); err != nil {
+		return nil, err
+	}
+	s.buildMux()
+	return s, nil
+}
+
+func (s *Server) compileTemplates() error {
+	funcs := s.templateFuncs()
+	pageNames := []string{
+		"overview.html",
+		"ssh.html",
+		"nodes.html",
+		"node.html",
+		"users.html",
+		"keys.html",
+		"policy.html",
+		"settings.html",
+	}
+	s.pages = make(map[string]*template.Template, len(pageNames))
+	for _, name := range pageNames {
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(
+			templateFS,
+			"templates/layout.html",
+			"templates/"+name,
+		)
+		if err != nil {
+			return fmt.Errorf("parse template %s: %w", name, err)
+		}
+		s.pages[name] = t
+	}
+	return nil
+}
+
+func (s *Server) buildMux() {
+	mux := http.NewServeMux()
+	base := s.cfg.BasePath
+
+	// Operational endpoints on root (loopback).
+	mux.HandleFunc("GET /healthz", s.handleHealthz)
+	mux.HandleFunc("GET /metrics", s.handleMetrics)
+	if base != "" {
+		mux.HandleFunc("GET "+base+"/healthz", s.handleHealthz)
+	}
+
+	// Static assets (embedded).
+	staticSub, _ := fs.Sub(staticFS, "static")
+	fileServer := http.FileServer(http.FS(staticSub))
+	mux.Handle("GET "+base+"/static/", http.StripPrefix(base+"/static/", s.staticMiddleware(fileServer)))
+	mux.HandleFunc("GET "+base+"/icon.svg", s.handleIcon)
+
+	// Authenticated UI & actions.
+	if base != "" {
+		mux.HandleFunc("GET "+base, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, base+"/", http.StatusFound)
+		})
+	}
+	mux.Handle("GET "+base+"/", s.auth(http.HandlerFunc(s.handleOverview)))
+	mux.Handle("GET "+base+"/ssh", s.auth(http.HandlerFunc(s.handleSSH)))
+	mux.Handle("GET "+base+"/approve", s.auth(http.HandlerFunc(s.handleApproveView)))
+	mux.Handle("GET "+base+"/approve/{id}", s.auth(http.HandlerFunc(s.handleApproveView)))
+	mux.Handle("POST "+base+"/ssh/approve", s.authPost(http.HandlerFunc(s.handleSSHApprove)))
+	mux.Handle("POST "+base+"/ssh/reject", s.authPost(http.HandlerFunc(s.handleSSHReject)))
+	mux.Handle("POST "+base+"/grants/grant", s.authPost(http.HandlerFunc(s.handleGrantCreate)))
+	mux.Handle("POST "+base+"/grants/revoke", s.authPost(http.HandlerFunc(s.handleGrantRevoke)))
+
+	mux.Handle("GET "+base+"/nodes", s.auth(http.HandlerFunc(s.handleNodes)))
+	mux.Handle("GET "+base+"/nodes/{id}", s.auth(http.HandlerFunc(s.handleNodeDetail)))
+	mux.Handle("POST "+base+"/nodes/register", s.authPost(http.HandlerFunc(s.handleNodeRegister)))
+	mux.Handle("POST "+base+"/nodes/backfill-ips", s.authPost(http.HandlerFunc(s.handleBackfillIPs)))
+	mux.Handle("POST "+base+"/nodes/{id}/rename", s.authPost(http.HandlerFunc(s.handleNodeRename)))
+	mux.Handle("POST "+base+"/nodes/{id}/tags", s.authPost(http.HandlerFunc(s.handleNodeTags)))
+	mux.Handle("POST "+base+"/nodes/{id}/routes", s.authPost(http.HandlerFunc(s.handleNodeRoutes)))
+	mux.Handle("POST "+base+"/nodes/{id}/expire", s.authPost(http.HandlerFunc(s.handleNodeExpire)))
+	mux.Handle("POST "+base+"/nodes/{id}/delete", s.authPost(http.HandlerFunc(s.handleNodeDelete)))
+
+	mux.Handle("GET "+base+"/users", s.auth(http.HandlerFunc(s.handleUsers)))
+	mux.Handle("POST "+base+"/users/create", s.authPost(http.HandlerFunc(s.handleUserCreate)))
+	mux.Handle("POST "+base+"/users/{id}/rename", s.authPost(http.HandlerFunc(s.handleUserRename)))
+	mux.Handle("POST "+base+"/users/{id}/delete", s.authPost(http.HandlerFunc(s.handleUserDelete)))
+
+	mux.Handle("GET "+base+"/keys", s.auth(http.HandlerFunc(s.handleKeys)))
+	mux.Handle("POST "+base+"/keys/preauth/create", s.authPost(http.HandlerFunc(s.handlePreAuthCreate)))
+	mux.Handle("POST "+base+"/keys/preauth/expire", s.authPost(http.HandlerFunc(s.handlePreAuthExpire)))
+	mux.Handle("POST "+base+"/keys/preauth/delete", s.authPost(http.HandlerFunc(s.handlePreAuthDelete)))
+	mux.Handle("POST "+base+"/keys/api/create", s.authPost(http.HandlerFunc(s.handleAPIKeyCreate)))
+	mux.Handle("POST "+base+"/keys/api/expire", s.authPost(http.HandlerFunc(s.handleAPIKeyExpire)))
+	mux.Handle("POST "+base+"/keys/api/delete", s.authPost(http.HandlerFunc(s.handleAPIKeyDelete)))
+
+	mux.Handle("GET "+base+"/policy", s.auth(http.HandlerFunc(s.handlePolicy)))
+	mux.Handle("POST "+base+"/policy/save", s.authPost(http.HandlerFunc(s.handlePolicySave)))
+	mux.Handle("POST "+base+"/policy/check", s.authPost(http.HandlerFunc(s.handlePolicyCheck)))
+
+	mux.Handle("GET "+base+"/settings", s.auth(http.HandlerFunc(s.handleSettings)))
+	mux.Handle("GET "+base+"/api/live", s.auth(http.HandlerFunc(s.handleLiveJSON)))
+
+	s.mux = mux
+}
+
+// ServeHTTP dispatches HTTP requests with baseline security headers.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", cspHeader)
+	s.mux.ServeHTTP(w, r)
+}
+
+func (s *Server) staticMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleIcon(w http.ResponseWriter, _ *http.Request) {
+	data, err := staticFS.ReadFile("static/icon.svg")
+	if err != nil {
+		http.Error(w, "icon missing", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) person(r *http.Request) string {
+	if v := strings.TrimSpace(r.Header.Get(s.cfg.Auth.UserHeader)); v != "" {
+		return v
+	}
+	if s.cfg.Auth.DevUser != "" {
+		return s.cfg.Auth.DevUser
+	}
+	return ""
+}
+
+func (s *Server) auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.person(r) == "" {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "Only through the reverse proxy, signed in.", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) authPost(next http.Handler) http.Handler {
+	return s.auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.validOrigin(r) {
+			http.Error(w, "Cross-origin POST refused.", http.StatusForbidden)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		next.ServeHTTP(w, r)
+	}))
+}
+
+func (s *Server) validOrigin(r *http.Request) bool {
+	if s.cfg.PublicURL == "" {
+		// When public_url is unset (local dev), still block obvious cross-site browser requests.
+		sfs := r.Header.Get("Sec-Fetch-Site")
+		return sfs == "" || sfs == "same-origin" || sfs == "none"
+	}
+	expected := s.cfg.PublicURL
+	if origin := r.Header.Get("Origin"); origin != "" {
+		return origin == expected
+	}
+	if ref := r.Header.Get("Referer"); ref != "" {
+		u, err := url.Parse(ref)
+		if err == nil {
+			return u.Scheme+"://"+u.Host == expected
+		}
+	}
+	return false
+}
+
+func (s *Server) setFlash(person, kind, text, secret, secretHint string) string {
+	var raw [16]byte
+	_, _ = rand.Read(raw[:])
+	id := hex.EncodeToString(raw[:])
+	now := s.now()
+
+	s.flashMu.Lock()
+	defer s.flashMu.Unlock()
+	for k, v := range s.flashes {
+		if now.After(v.Expires) {
+			delete(s.flashes, k)
+		}
+	}
+	s.flashes[id] = Flash{
+		Kind:       kind,
+		Text:       text,
+		Secret:     secret,
+		SecretHint: secretHint,
+		Person:     person,
+		Expires:    now.Add(flashTTL),
+	}
+	return id
+}
+
+func (s *Server) takeFlash(r *http.Request, person string) *Flash {
+	id := r.URL.Query().Get("f")
+	if id == "" {
+		return nil
+	}
+	now := s.now()
+	s.flashMu.Lock()
+	defer s.flashMu.Unlock()
+	f, ok := s.flashes[id]
+	if !ok || now.After(f.Expires) || f.Person != person {
+		return nil
+	}
+	delete(s.flashes, id)
+	return &f
+}
+
+func (s *Server) redirectWithFlash(w http.ResponseWriter, r *http.Request, target, kind, text string) {
+	s.redirectWithSecret(w, r, target, kind, text, "", "")
+}
+
+func (s *Server) redirectWithSecret(w http.ResponseWriter, r *http.Request, target, kind, text, secret, hint string) {
+	id := s.setFlash(s.person(r), kind, text, secret, hint)
+	dest := s.safeTarget(target)
+	sep := "?"
+	if strings.Contains(dest, "?") {
+		sep = "&"
+	}
+	http.Redirect(w, r, dest+sep+"f="+url.QueryEscape(id), http.StatusSeeOther)
+}
+
+func (s *Server) safeTarget(target string) string {
+	base := s.cfg.BasePath
+	if target == "" {
+		return base + "/"
+	}
+	if strings.HasPrefix(target, "/") && !strings.HasPrefix(target, "//") {
+		if base == "" || target == base || strings.HasPrefix(target, base+"/") {
+			return target
+		}
+		return base + target
+	}
+	return base + "/"
+}
+
+func (s *Server) render(w http.ResponseWriter, page string, data any) {
+	t, ok := s.pages[page]
+	if !ok {
+		http.Error(w, "unknown page", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := t.ExecuteTemplate(w, page, data); err != nil {
+		s.logger.Error("render template", "page", page, "err", err)
+	}
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	health, err := s.hs.Health(r.Context())
+	ok := err == nil && health.DatabaseConnectivity
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if !ok {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":    map[bool]string{true: "ok", false: "degraded"}[ok],
+		"headscale": ok,
+		"version":   s.version,
+	})
+}
+
+func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	now := s.now()
+	ctx := r.Context()
+	health, hErr := s.hs.Health(ctx)
+	hsUp := 0
+	if hErr == nil && health.DatabaseConnectivity {
+		hsUp = 1
+	}
+	nodes, _ := s.hs.ListNodes(ctx, "")
+	online := 0
+	for _, n := range nodes {
+		if n.Online {
+			online++
+		}
+	}
+	users, _ := s.hs.ListUsers(ctx)
+	pend := s.pending.List(now)
+	gr := s.grants.List(now)
+
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprintf(w, "# HELP headpit_headscale_up Whether Headscale API and database are reachable (1 = up).\n")
+	fmt.Fprintf(w, "# TYPE headpit_headscale_up gauge\nheadpit_headscale_up %d\n", hsUp)
+	fmt.Fprintf(w, "# HELP headpit_nodes_total Total registered Headscale nodes.\n")
+	fmt.Fprintf(w, "# TYPE headpit_nodes_total gauge\nheadpit_nodes_total %d\n", len(nodes))
+	fmt.Fprintf(w, "# HELP headpit_nodes_online Currently online Headscale nodes.\n")
+	fmt.Fprintf(w, "# TYPE headpit_nodes_online gauge\nheadpit_nodes_online %d\n", online)
+	fmt.Fprintf(w, "# HELP headpit_users_total Total Headscale users.\n")
+	fmt.Fprintf(w, "# TYPE headpit_users_total gauge\nheadpit_users_total %d\n", len(users))
+	fmt.Fprintf(w, "# HELP headpit_pending_ssh_requests Pending Tailscale SSH sessions waiting for approval.\n")
+	fmt.Fprintf(w, "# TYPE headpit_pending_ssh_requests gauge\nheadpit_pending_ssh_requests %d\n", len(pend))
+	fmt.Fprintf(w, "# HELP headpit_active_root_grants Active temporary root grants.\n")
+	fmt.Fprintf(w, "# TYPE headpit_active_root_grants gauge\nheadpit_active_root_grants %d\n", len(gr))
+}

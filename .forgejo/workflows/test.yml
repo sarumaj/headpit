@@ -1,0 +1,107 @@
+# The checks of every change: pushes to main and to renovate/all-patch, where Renovate's
+# patches merge from once this passes, and pull requests. Every tool and image is pinned to a
+# release (images also to their digest); Renovate raises the pins (renovate.json).
+name: Test
+enable-email-notifications: true
+"on":
+  push:
+    branches: [main, renovate/all-patch]
+  pull_request:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: docker
+    container: docker.io/library/golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      GOMAXPROCS: "2"
+    steps:
+      - name: Check out
+        run: &checkout |
+          git init -q . && git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          auth=$(printf 'ci:%s' "${{ github.token }}" | base64 -w0)
+          git -c http.extraHeader="Authorization: Basic $auth" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: gofmt
+        run: test -z "$(gofmt -s -l .)" || { gofmt -s -d .; exit 1; }
+
+      - name: go mod tidy
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod
+          if [ -f go.sum ]; then git diff --exit-code go.sum; fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: golangci-lint
+        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --timeout 10m
+
+      - name: Tests
+        id: tests
+        run: go test -race -json -coverprofile=/tmp/cover.out ./... > /tmp/go-test.json
+
+      - name: Test report
+        if: always() && steps.tests.outcome != 'skipped'
+        uses: https://git.ciepiela.org/dawid/ci-actions/test-report@main
+        with:
+          go-test-json: /tmp/go-test.json
+          coverage: /tmp/cover.out
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+      - name: Dependency scan
+        if: always() && github.event_name == 'pull_request'
+        uses: https://git.ciepiela.org/dawid/ci-actions/dependency-scan@main
+        with:
+          path: .
+
+      - name: Release build
+        run: |
+          scripts/dist.sh "${GITHUB_SHA:0:7}"
+          (cd dist && sha256sum -c checksums.txt)
+          tar -xzf dist/headpit_*_linux_amd64.tar.gz -C /tmp
+          /tmp/headpit_*_linux_amd64/headpit version
+          if ldd /tmp/headpit_*_linux_amd64/headpit; then echo "::error::not static"; exit 1; fi
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        run: *checkout
+
+      - name: Build
+        run: docker build --pull --build-arg VERSION="${GITHUB_SHA:0:7}" -t headpit:ci .
+
+      - name: Smoke test
+        run: |
+          docker run --rm headpit:ci version | grep -Fx "${GITHUB_SHA:0:7}"
+
+      - name: Clean up
+        if: always()
+        run: docker image rm -f headpit:ci || true
+
+  docs:
+    runs-on: docker
+    container: docker.io/library/node:24.22.3-trixie@sha256:770709aad57b8fdddbad76e76ce88139b9f8411eff7339bb0d923558498550b4
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        run: *checkout
+
+      - name: JavaScript syntax
+        run: node --check internal/web/static/app.js
+
+      - name: markdownlint
+        run: npx --yes markdownlint-cli2@0.24.2 "**/*.md"
+
+      - name: cspell
+        run: npx --yes cspell@10.6.0 --no-progress "**/*.md"

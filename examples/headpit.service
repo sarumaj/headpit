@@ -1,0 +1,24 @@
+[Unit]
+Description=headpit — web interface for Headscale
+After=network.target headscale-pending.service
+
+[Service]
+User=headpit
+Group=headpit
+LoadCredential=api_key:/opt/headscale/secrets/headscale_api_key
+ExecStart=/usr/local/bin/headpit serve -config /etc/headpit/config.yml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/srv/persist/headscale/grants
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target
