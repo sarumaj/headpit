@@ -104,4 +104,4 @@ jobs:
         run: npx --yes markdownlint-cli2@0.24.2 "**/*.md"
 
       - name: cspell
-        run: npx --yes cspell@10.6.0 --no-progress "**/*.md"
+        run: npx --yes cspell@10.7.0 --no-progress "**/*.md"
