@@ -84,7 +84,7 @@
     <h2>Temporary root grants</h2>
     <span class="badge {{if .Grants}}warn{{end}}">{{len .Grants}} active</span>
   </div>
-  <p class="small muted">Writes a time-bounded grant for <code>headscale-policy</code> (max {{.GrantSettings.MaxMinutes}} minutes). Every root SSH session still waits for an explicit approval above.</p>
+  <p class="small muted">Writes a time-bounded grant file that your policy generator turns into a root rule (max {{.GrantSettings.MaxMinutes}} minutes). Every root SSH session still waits for an explicit approval above.</p>
   <div class="table-wrap stack">
     <table>
       <thead><tr><th>Server</th><th>Active until</th><th>Granted by</th><th><span class="sr-only">Revoke</span></th></tr></thead>
@@ -102,7 +102,7 @@
         </td>
       </tr>
       {{else}}
-      <tr class="empty"><td colspan="4" class="muted">None active: only the unprivileged debug account is permitted.</td></tr>
+      <tr class="empty"><td colspan="4" class="muted">None active.</td></tr>
       {{end}}
       </tbody>
     </table>

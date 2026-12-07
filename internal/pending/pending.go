@@ -23,7 +23,7 @@ const (
 // AuthIDPattern matches Headscale's auth request identifiers.
 var AuthIDPattern = regexp.MustCompile(`^hskey-authreq-[A-Za-z0-9_-]{8,64}$`)
 
-// logLine matches Headscale's text log lines written by headscale-pending.service.
+// logLine matches Headscale's text log lines, as a filter of its log writes them to the pending file.
 var logLine = regexp.MustCompile(
 	`^(?P<time>\S+) .*SSH check pending.*auth_id=(?P<id>\S+).*dst_node_id=(?P<dst>\d+)` +
 		`.*local_user=(?P<user>\S+).*src_node_id=(?P<src>\d+)`,
