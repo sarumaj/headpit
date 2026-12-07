@@ -27,6 +27,8 @@ type BaseView struct {
 	PendingIDs     string
 	GrantsEnabled  bool
 	PendingEnabled bool
+	// LoginServer is the address devices sign in at (tailscale up --login-server).
+	LoginServer string
 }
 
 // PendingRow pairs a raw pending SSH request with resolved node display names.

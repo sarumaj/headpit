@@ -358,6 +358,10 @@ func TestAllPagesAndFlows(t *testing.T) {
 	if !strings.Contains(readRec.Body.String(), "hskey-auth-one-time-secret") {
 		t.Fatal("expected one-time secret in flash")
 	}
+	// The command to join comes with it, signing in at Headscale's server_url.
+	if want := "tailscale up --login-server https://mesh.example.org --auth-key hskey-auth-one-time-secret"; !strings.Contains(readRec.Body.String(), want) {
+		t.Fatalf("flash without the join command %q", want)
+	}
 	// Refresh does not show it again.
 	againRec := httptest.NewRecorder()
 	srv.ServeHTTP(againRec, readReq)
@@ -610,5 +614,31 @@ func TestOtherProxiesHeaders(t *testing.T) {
 	}
 	if code := get(srv, http.Header{"Tailscale-User-Login": {"ben@example.org"}}); code != http.StatusForbidden {
 		t.Errorf("unlisted person = %d, want 403", code)
+	}
+}
+
+func TestConnectGuide(t *testing.T) {
+	srv, _ := newTestServer(t, "file")
+	req := httptest.NewRequest(http.MethodGet, "/admin/", nil)
+	req.Header.Set("Remote-User", "alice")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	for _, want := range []string{
+		`id="connect"`,
+		"tailscale up --login-server https://mesh.example.org",
+		"https://mesh.example.org/apple",
+		"Use an alternate server",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("overview without %q", want)
+		}
+	}
+
+	// Without Headscale's configuration, public_url is the server.
+	srv.cfg.Headscale.ConfigFile = ""
+	srv.cfg.PublicURL = "https://vpn.example.org"
+	if got := srv.loginServer(); got != "https://vpn.example.org" {
+		t.Errorf("loginServer = %q, want public_url", got)
 	}
 }

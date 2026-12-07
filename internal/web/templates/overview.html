@@ -2,11 +2,11 @@
 <div class="page-head">
   <div>
     <h1>Mesh overview</h1>
-    <p class="muted">Devices, waiting Tailscale SSH approvals, temporary root grants, and keys.</p>
+    <p class="muted">Your private network at a glance: its devices, SSH sessions waiting for a decision, and what needs attention.</p>
   </div>
   <div class="actions">
     <a class="button secondary small" href="{{.BasePath}}/nodes">All nodes</a>
-    <a class="button small" href="{{.BasePath}}/keys">Create key</a>
+    <a class="button small" href="#connect">Connect a device</a>
   </div>
 </div>
 
@@ -81,7 +81,7 @@
       <h2>Quick ephemeral key</h2>
       <span class="badge info">1h · ephemeral</span>
     </div>
-    <p class="small muted">A one-time key for a short-lived device, removed from the network when it disconnects.</p>
+    <p class="small muted">Lets one device join for the next hour without signing in. Headscale removes it soon after it goes offline: for a quick test or a temporary machine.</p>
     <form class="form-row" method="post" action="{{.BasePath}}/keys/preauth/create">
       <input type="hidden" name="ephemeral" value="1">
       <input type="hidden" name="expires_in" value="1h">
@@ -103,6 +103,7 @@
       <h2>Temporary root grants</h2>
       <a class="small" href="{{.BasePath}}/ssh#grants">Manage</a>
     </div>
+    <p class="small muted">Root on a server for a limited time; it ends by itself.</p>
     {{if .Grants}}
     <div class="table-wrap">
       <table>
@@ -132,12 +133,15 @@
   {{end}}
 </div>
 
+{{template "connect" .}}
+
 {{if .EphemeralNodes}}
 <section class="panel">
   <div class="panel-head">
     <h2>Active temporary devices</h2>
     <span class="badge info">{{len .EphemeralNodes}}</span>
   </div>
+  <p class="small muted">Joined with an ephemeral key; they leave the network on their own once offline.</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Device</th><th>User</th><th>IP</th><th>Status</th><th></th></tr></thead>

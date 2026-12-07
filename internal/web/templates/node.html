@@ -50,6 +50,7 @@
 
   <section class="panel">
     <h2>Rename &amp; tags</h2>
+    <p class="small muted">The name is the device's address in MagicDNS. Tags make it a device of the policy instead of a person's (servers, shared machines); the policy grants access by tag.</p>
     <form class="form-row" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/rename">
       <label class="field">Given name
         <input type="text" name="name" value="{{.Node.DisplayName}}" required>
@@ -68,6 +69,7 @@
     </form>
 
     <div class="actions">
+      <p class="small muted">A device signs in again when its key expires. Disable expiry for servers; expire now to make a lost device sign in again.</p>
       {{if .Node.HasExpiry}}
       <form class="inline" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/expire">
         <input type="hidden" name="mode" value="disable">
@@ -87,6 +89,7 @@
     <h2>Subnet &amp; exit routes</h2>
     <span class="badge">{{len .Routes}} advertised</span>
   </div>
+  <p class="small muted">A device can offer to reach a network behind it (a subnet route) or to carry all internet traffic for others (an exit node). Nothing goes through it until you approve the route here.</p>
   {{if .Routes}}
   <form class="form-stack" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/routes">
     <div class="table-wrap">

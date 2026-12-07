@@ -6,6 +6,12 @@ first-class support for Tailscale SSH check approvals and temporary root grants.
 
 ## Features
 
+- **Connect a device:** the overview shows how to join the network with the Tailscale app
+  (`tailscale up --login-server …` on a computer, the server setting on a phone, Headscale's own
+  macOS and Windows pages); a new pre-auth key comes with the whole command to run. The server is
+  Headscale's `server_url` from `headscale.config_file`, else `public_url`.
+- **Explained as it goes:** each page says in a sentence or two what it is for (tags, routes,
+  ephemeral and reusable keys, the policy, SSH checks).
 - **Overview:** live online/offline node counts, urgent pending Tailscale SSH approval banner,
   active temporary root grants, a one-click 1-hour ephemeral pre-auth key, and active
   temporary/offline device lists.
