@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // ServerConfig holds a read-only summary of Headscale's config.yaml plus its redacted YAML.
