@@ -45,8 +45,10 @@ type Flash struct {
 	Text       string
 	Secret     string
 	SecretHint string
-	Person     string
-	Expires    time.Time
+	// Command is a shell command that uses the secret, shown to copy.
+	Command string
+	Person  string
+	Expires time.Time
 }
 
 // Server serves headpit's HTTP routes.
@@ -392,7 +394,20 @@ func (s *Server) redirectWithFlash(w http.ResponseWriter, r *http.Request, targe
 }
 
 func (s *Server) redirectWithSecret(w http.ResponseWriter, r *http.Request, target, kind, text, secret, hint string) {
-	id := s.setFlash(s.person(r), kind, text, secret, hint)
+	s.redirectToFlash(w, r, target, s.setFlash(s.person(r), kind, text, secret, hint))
+}
+
+// setFlashCommand adds a command to copy to a flash that setFlash made.
+func (s *Server) setFlashCommand(id, command string) {
+	s.flashMu.Lock()
+	defer s.flashMu.Unlock()
+	if f, ok := s.flashes[id]; ok {
+		f.Command = command
+		s.flashes[id] = f
+	}
+}
+
+func (s *Server) redirectToFlash(w http.ResponseWriter, r *http.Request, target, id string) {
 	dest := s.safeTarget(target)
 	sep := "?"
 	if strings.Contains(dest, "?") {

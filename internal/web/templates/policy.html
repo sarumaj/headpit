@@ -17,6 +17,8 @@
 <div class="notice danger" role="alert"><p><strong>Headscale API error:</strong> {{.APIError}}</p></div>
 {{end}}
 
+<p class="muted">The policy decides which devices may reach which (<code>acls</code>), who may use SSH where and as which account (<code>ssh</code>), and who may set which tags (<code>tagOwners</code>). Without a rule, nothing is allowed.</p>
+
 {{if .ReadOnly}}
 <div class="notice info">
   <p>Headscale runs with <code>policy.mode: file</code>. Edit the base policy in your configuration management; temporary root rules are added automatically via <a href="{{.BasePath}}/ssh#grants">Root grants</a>.</p>

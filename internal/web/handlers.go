@@ -44,7 +44,20 @@ func (s *Server) baseView(r *http.Request, title, nav string, pend []pending.Req
 		PendingIDs:     strings.Join(ids, ","),
 		GrantsEnabled:  s.grants.Enabled(),
 		PendingEnabled: s.pending.Enabled(),
+		LoginServer:    s.loginServer(),
 	}
+}
+
+// loginServer is the address devices sign in at: Headscale's server_url when headpit reads
+// its configuration, else public_url, which serves Headscale too when headpit sits under a
+// path of the same host.
+func (s *Server) loginServer() string {
+	if s.cfg.Headscale.ConfigFile != "" {
+		if sc, err := headscale.ReadServerConfig(s.cfg.Headscale.ConfigFile); err == nil && sc.ServerURL != "" {
+			return strings.TrimRight(sc.ServerURL, "/")
+		}
+	}
+	return s.cfg.PublicURL
 }
 
 func (s *Server) nodeNameMap(nodes []headscale.Node) map[string]string {
@@ -720,8 +733,19 @@ func (s *Server) handlePreAuthCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logger.Info("preauth key created", "person", person, "key_id", created.ID, "user", userID, "ephemeral", req.Ephemeral, "reusable", req.Reusable)
-	hint := "Shown once. Use it with tailscale up --auth-key."
-	s.redirectWithSecret(w, r, redirect, "ok", "Created pre-auth key.", created.Key, hint)
+	hint := "Shown once. On the device, run this command to join; the key works until it expires"
+	if req.Reusable {
+		hint += ", for any number of devices."
+	} else {
+		hint += ", for one device."
+	}
+	login := s.loginServer()
+	if login == "" {
+		login = "<server URL>"
+	}
+	id := s.setFlash(person, "ok", "Created pre-auth key.", created.Key, hint)
+	s.setFlashCommand(id, "tailscale up --login-server "+login+" --auth-key "+created.Key)
+	s.redirectToFlash(w, r, redirect, id)
 }
 
 func (s *Server) handlePreAuthExpire(w http.ResponseWriter, r *http.Request) {

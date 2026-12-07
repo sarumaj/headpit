@@ -2,7 +2,7 @@
 <div class="page-head">
   <div>
     <h1>SSH approvals &amp; root grants</h1>
-    <p class="muted">Approve waiting Tailscale SSH sessions and grant time-limited root access to individual servers.</p>
+    <p class="muted">When the policy asks for a check, an SSH session over Tailscale waits here until someone approves it. Approve only what you expect: a session you did not start is someone else's.</p>
   </div>
   {{if .FocusID}}<a class="button secondary small" href="{{.BasePath}}/ssh">Show all waiting sessions</a>{{end}}
 </div>
@@ -84,7 +84,7 @@
     <h2>Temporary root grants</h2>
     <span class="badge {{if .Grants}}warn{{end}}">{{len .Grants}} active</span>
   </div>
-  <p class="small muted">Writes a time-bounded grant file that your policy generator turns into a root rule (max {{.GrantSettings.MaxMinutes}} minutes). Every root SSH session still waits for an explicit approval above.</p>
+  <p class="small muted">Allows root on one server for a while, e.g. for an upgrade, and ends by itself. headpit writes a grant file that your policy generator turns into a root rule (max {{.GrantSettings.MaxMinutes}} minutes). Every root SSH session still waits for an explicit approval above.</p>
   <div class="table-wrap stack">
     <table>
       <thead><tr><th>Server</th><th>Active until</th><th>Granted by</th><th><span class="sr-only">Revoke</span></th></tr></thead>

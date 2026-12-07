@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- *Connect a device* on the overview: how to join with the Tailscale app on a computer, a phone
+  or the macOS and Windows apps, with the login server filled in and the command to copy.
+- A new pre-auth key comes with the whole `tailscale up --login-server … --auth-key …` command.
+- Each page explains briefly what it is for: nodes, tags, key expiry, routes, users, keys, the
+  policy, SSH approvals and root grants.
+
 ### Fixed
 
 - Every form's `POST` was refused as cross-origin: under `Referrer-Policy: no-referrer` a browser

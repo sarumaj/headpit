@@ -2,7 +2,7 @@
 <div class="page-head">
   <div>
     <h1>Nodes</h1>
-    <p class="muted">{{len .Nodes}} of {{.Total}} registered mesh devices.</p>
+    <p class="muted">{{len .Nodes}} of {{.Total}} devices. Each device (a node) has fixed addresses in the network; open one to rename it, tag it or approve its routes.</p>
   </div>
   <div class="actions">
     <input type="search" placeholder="Filter nodes…" title="By name, address, person or tag" value="{{.Query}}" data-node-search aria-label="Filter nodes">
@@ -74,9 +74,9 @@
   </div>
 </section>
 
-<section class="panel">
+<section class="panel" id="register">
   <h2>Register a device</h2>
-  <p class="small muted">Register a node using either a Tailscale auth request ID (<code>hskey-authreq-…</code>) or a machine/node key (<code>mkey:…</code> / <code>nodekey:…</code>).</p>
+  <p class="small muted">A device that ran <code>tailscale up --login-server …</code> without a key waits for this step. Its link ends in an ID (<code>hskey-authreq-…</code>), or older servers show a key (<code>mkey:…</code>): paste it here and choose whose device it is. New here? See <a href="{{.BasePath}}/#connect">Connect a device</a>.</p>
   <form class="form-row" method="post" action="{{.BasePath}}/nodes/register">
     <label class="field">User
       <select name="user" required>

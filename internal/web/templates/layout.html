@@ -33,9 +33,42 @@
     <button type="button" class="copy-btn" data-copy="{{.Secret}}">Copy</button>
   </div>
   {{if .SecretHint}}<p class="small muted">{{.SecretHint}}</p>{{end}}
+  {{if .Command}}
+  <div class="secret-box">
+    <code>{{.Command}}</code>
+    <button type="button" class="copy-btn" data-copy="{{.Command}}">Copy</button>
+  </div>
+  {{end}}
   {{end}}
 </div>
 {{end}}
+{{end}}
+{{define "connect"}}
+{{$server := or .LoginServer "https://<server URL>"}}
+<section class="panel" id="connect">
+  <div class="panel-head">
+    <h2>Connect a device</h2>
+    <span class="badge info">Tailscale app</span>
+  </div>
+  <p class="small muted">Devices join with the ordinary Tailscale app, signed in at this server instead of Tailscale's.</p>
+  <ol class="steps">
+    <li>Install Tailscale: <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">tailscale.com/download</a>.</li>
+    <li>
+      <strong>Computer with a terminal</strong> (Linux, macOS, Windows): run
+      <div class="secret-box">
+        <code>tailscale up --login-server {{$server}}</code>
+        <button type="button" class="copy-btn" data-copy="tailscale up --login-server {{$server}}">Copy</button>
+      </div>
+      <span class="small muted">It prints a link: open it to sign in, or send it to an admin, who registers the device under <a href="{{.BasePath}}/nodes#register">Nodes</a>.</span>
+    </li>
+    <li><strong>Server or device without a person</strong>: <a href="{{.BasePath}}/keys">create a pre-auth key</a>; headpit then shows the whole command with <code>--auth-key</code>, no sign-in needed.</li>
+    <li>
+      <strong>Phone or tablet</strong>: enter <code>{{$server}}</code> as the server, then sign in.
+      <span class="small muted">Android: in the app, Settings → Accounts → ⋮ → <em>Use an alternate server</em>. iPhone, iPad: the iOS Settings app → Tailscale → <em>Alternate Coordination Server URL</em>, then restart the app.</span>
+    </li>
+    {{if .LoginServer}}<li><strong>macOS or Windows app</strong>: follow <a href="{{.LoginServer}}/apple" target="_blank" rel="noopener noreferrer">the macOS steps</a> or <a href="{{.LoginServer}}/windows" target="_blank" rel="noopener noreferrer">the Windows steps</a> on the server.</li>{{end}}
+  </ol>
+</section>
 {{end}}
 {{define "foot"}}</main>
 <footer class="footer">

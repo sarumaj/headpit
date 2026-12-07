@@ -2,7 +2,7 @@
 <div class="page-head">
   <div>
     <h1>Pre-auth &amp; API keys</h1>
-    <p class="muted">Generate device join keys and manage Headscale API credentials.</p>
+    <p class="muted">Pre-auth keys let a device join without signing in; API keys let programs manage Headscale.</p>
   </div>
 </div>
 
@@ -15,6 +15,7 @@
     <h2>Create pre-auth key</h2>
     <span class="badge info">Device join key</span>
   </div>
+  <p class="small muted">The device joins as the chosen user, or as its tags without one (for servers). <em>Ephemeral</em>: removed once offline, for temporary machines. <em>Reusable</em>: more than one device may use it. After creating, headpit shows the command to run on the device, once.</p>
   <form class="form-stack" method="post" action="{{.BasePath}}/keys/preauth/create">
     <div class="form-row">
       <label class="field">User
@@ -91,6 +92,7 @@
     <h2>API keys</h2>
     <span class="badge">{{len .APIKeys}}</span>
   </div>
+  <p class="small muted">Full access to Headscale for a program (headpit uses one). Not needed to connect a device.</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>ID</th><th>Prefix</th><th>Created</th><th>Last seen</th><th>Expires</th><th>Status</th><th>Actions</th></tr></thead>
