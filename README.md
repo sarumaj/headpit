@@ -34,6 +34,33 @@ first-class support for Tailscale SSH check approvals and temporary root grants.
 - **Settings & operations (`/settings`, `/healthz`, `/metrics`):** Headscale health and latency,
   read-only parsed `config.yaml` (with secrets redacted), node IP backfill, and Prometheus metrics.
 
+## Screenshots
+
+Taken against a throwaway Headscale with invented users (alice, bob, carol) and four Tailscale
+clients in containers (laptop, nas, phone, and web, a tagged server).
+
+The overview: node counts, an SSH session waiting for approval, a running root grant, the quick
+ephemeral key and how to connect a device.
+
+![The overview with a pending SSH session, a root grant and the steps to connect a device](docs/screenshots/overview.png)
+
+The same page in the dark look, which headpit shows unless the system asks for a light one.
+
+![The overview in the dark look](docs/screenshots/overview-dark.png)
+
+Nodes, filtered by state, with pending routes marked; below, registering a device by its ID.
+
+![The nodes list with addresses, tags and pending routes, and the form to register a device](docs/screenshots/nodes.png)
+
+One node: its details, its name and tags, and a subnet route waiting for approval.
+
+![A tagged server's page with its details, tags and a subnet route to approve](docs/screenshots/node.png)
+
+SSH approvals and root grants: approve or refuse a waiting session, grant root on a server for a
+while.
+
+![The SSH page with a waiting session and an active root grant](docs/screenshots/ssh.png)
+
 ## Security model
 
 - **No built-in login or session cookies:** `headpit` expects a reverse proxy or an
