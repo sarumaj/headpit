@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## 0.3.1 - 2026-12-14
+
+### Dependencies
+
+- update docker.io/library/golang:1.27.5-trixie docker digest to 0927a69
+- update docker.io/library/golang docker tag to v1.27.5
+- update module go.yaml.in/yaml/v3 to v4
+
 ## 0.3.0 - 2026-12-07
 
 ### Added
