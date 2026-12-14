@@ -41,7 +41,7 @@ jobs:
         run: go vet ./...
 
       - name: golangci-lint
-        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --timeout 10m
+        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run --timeout 10m
 
       - name: Tests
         id: tests
@@ -55,7 +55,7 @@ jobs:
           coverage: /tmp/cover.out
 
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
       - name: Dependency scan
         if: always() && github.event_name == 'pull_request'
@@ -91,7 +91,7 @@ jobs:
 
   docs:
     runs-on: docker
-    container: docker.io/library/node:26.14.0-trixie@sha256:7cac8c49096be811e6fd4b965ace0998580f863837b09ad882cc236c461ac48a
+    container: docker.io/library/node:26.15.0-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff
     timeout-minutes: 10
     steps:
       - name: Check out
