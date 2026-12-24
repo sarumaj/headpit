@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"git.ciepiela.org/dawid/headpit/internal/config"
 	"git.ciepiela.org/dawid/headpit/internal/grants"
@@ -226,19 +228,92 @@ func (s *Server) handleIcon(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) person(r *http.Request) string {
+	p, _ := s.identify(r)
+	return p
+}
+
+// The answers to a request without a person (403).
+const (
+	refusedNoProxy  = "Only through the reverse proxy, signed in."
+	refusedConflict = "The proxy sent the identity header twice with different values."
+	refusedInvalid  = "The proxy's identity header names no valid user."
+	refusedGroups   = "Signed in, but not one of the people or groups that may use headpit."
+)
+
+// identify returns the person the proxy names, or why there is none.
+func (s *Server) identify(r *http.Request) (person, refusal string) {
 	if !s.fromTrustedProxy(r) {
-		return ""
+		return "", refusedNoProxy
 	}
-	if v := strings.TrimSpace(r.Header.Get(s.cfg.Auth.UserHeader)); v != "" {
-		if !s.admitted(v, r) {
-			return ""
+	v, ok := singleHeader(r.Header, s.cfg.Auth.UserHeader)
+	switch {
+	case !ok:
+		return "", refusedConflict
+	case v == "" && s.cfg.Auth.DevUser != "":
+		return s.cfg.Auth.DevUser, ""
+	case v == "":
+		return "", refusedNoProxy
+	case !validUser(v):
+		return "", refusedInvalid
+	case !s.admitted(v, r):
+		return "", refusedGroups
+	}
+	return v, ""
+}
+
+// singleHeader returns the one value of a single-valued header, trimmed ("" when absent). A
+// header sent more than once counts only when every copy says the same: differing copies (a
+// proxy that adds its header to the visitor's instead of replacing it) give ok false.
+func singleHeader(h http.Header, name string) (value string, ok bool) {
+	for i, raw := range h.Values(name) {
+		raw = strings.TrimSpace(raw)
+		if i > 0 && raw != value {
+			return "", false
 		}
-		return v
+		value = raw
 	}
-	if s.cfg.Auth.DevUser != "" {
-		return s.cfg.Auth.DevUser
+	return value, true
+}
+
+// validUser reports whether a user name holds only letters (with their marks), digits and
+// "._@+-", at most 128
+// bytes: what user names and mail addresses use, nothing that would need escaping in a log
+// line, a grant file or a header.
+func validUser(name string) bool {
+	if name == "" || len(name) > 128 || !utf8.ValidString(name) {
+		return false
 	}
-	return ""
+	for _, c := range name {
+		if !unicode.IsLetter(c) && !unicode.IsMark(c) && !unicode.IsDigit(c) && !strings.ContainsRune("._@+-", c) {
+			return false
+		}
+	}
+	return true
+}
+
+// maxNameRunes caps a display name in the top bar.
+const maxNameRunes = 64
+
+// displayName returns the person's name from the name header (Remote-Name) for the page, or
+// the user name when the header is absent, repeated with differing values or not printable
+// text, or with auth.name_header "-". It is only shown, never used for a decision.
+func (s *Server) displayName(r *http.Request, person string) string {
+	if s.cfg.Auth.NameHeader == config.NameHeaderOff {
+		return person
+	}
+	v, ok := singleHeader(r.Header, s.cfg.Auth.NameHeader)
+	if !ok || v == "" || !utf8.ValidString(v) {
+		return person
+	}
+	for _, c := range v {
+		if !unicode.IsPrint(c) {
+			return person
+		}
+	}
+	if runes := []rune(v); len(runes) > maxNameRunes {
+		v = strings.TrimSpace(string(runes[:maxNameRunes-1])) + "…"
+	}
+	return v
 }
 
 // admitted reports whether the person may use headpit: named in auth.required_users or in
@@ -293,17 +368,11 @@ func (s *Server) fromTrustedProxy(r *http.Request) bool {
 
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.person(r) == "" {
-			w.Header().Set("Cache-Control", "no-store")
-			msg := "Only through the reverse proxy, signed in."
-			if user := strings.TrimSpace(r.Header.Get(s.cfg.Auth.UserHeader)); user != "" && s.fromTrustedProxy(r) &&
-				!s.admitted(user, r) {
-				msg = "Signed in, but not one of the people or groups that may use headpit."
-			}
-			http.Error(w, msg, http.StatusForbidden)
+		w.Header().Set("Cache-Control", "no-store")
+		if _, refusal := s.identify(r); refusal != "" {
+			http.Error(w, refusal, http.StatusForbidden)
 			return
 		}
-		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
 }

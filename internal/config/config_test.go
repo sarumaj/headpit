@@ -164,3 +164,29 @@ func TestRequiredGroupsFromEnv(t *testing.T) {
 		t.Error("an empty group name must be refused")
 	}
 }
+
+func TestSignOutURL(t *testing.T) {
+	t.Setenv("HEADPIT_API_KEY_FILE", "/tmp/some-key")
+	t.Setenv("SIGN_OUT_URL", "https://auth.example.org/logout")
+	cfg, err := Load("")
+	if err != nil || cfg.SignOutURL != "https://auth.example.org/logout" {
+		t.Fatalf("SIGN_OUT_URL: %q, %v", cfg.SignOutURL, err)
+	}
+	if cfg.Auth.NameHeader != "Remote-Name" {
+		t.Errorf("NameHeader = %q, want Remote-Name", cfg.Auth.NameHeader)
+	}
+	t.Setenv("HEADPIT_NAME_HEADER", "X-Display-Name")
+	if cfg, err = Load(""); err != nil || cfg.Auth.NameHeader != "X-Display-Name" {
+		t.Errorf("HEADPIT_NAME_HEADER: %q, %v", cfg.Auth.NameHeader, err)
+	}
+	t.Setenv("HEADPIT_SIGN_OUT_URL", "/logout")
+	if cfg, err = Load(""); err != nil || cfg.SignOutURL != "/logout" {
+		t.Fatalf("HEADPIT_SIGN_OUT_URL over SIGN_OUT_URL: %q, %v", cfg.SignOutURL, err)
+	}
+	for _, bad := range []string{"javascript:alert(1)", "//evil.example.org/", "auth.example.org/logout", "https:///logout", "/log out"} {
+		t.Setenv("HEADPIT_SIGN_OUT_URL", bad)
+		if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "sign_out_url") {
+			t.Errorf("sign_out_url %q accepted (%v)", bad, err)
+		}
+	}
+}

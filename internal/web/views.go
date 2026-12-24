@@ -16,10 +16,15 @@ import (
 
 // BaseView holds common layout fields shared by every page.
 type BaseView struct {
-	Title          string
-	Nav            string
-	BasePath       string
-	Person         string
+	Title    string
+	Nav      string
+	BasePath string
+	// Person is the user name the proxy sends (Remote-User); Name what the page shows for
+	// them (Remote-Name, else Person).
+	Person string
+	Name   string
+	// SignOutURL leads to the proxy's logout (sign_out_url); empty, no link.
+	SignOutURL     string
 	Version        string
 	Flash          *Flash
 	PendingCount   int

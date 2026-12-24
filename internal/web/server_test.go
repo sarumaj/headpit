@@ -642,3 +642,147 @@ func TestConnectGuide(t *testing.T) {
 		t.Errorf("loginServer = %q, want public_url", got)
 	}
 }
+
+func TestIdentityHeaders(t *testing.T) {
+	srv, _ := newTestServer(t, "file")
+	get := func(headers http.Header) (int, string) {
+		req := httptest.NewRequest(http.MethodGet, "/admin/nodes", nil)
+		req.Header = headers
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+
+	for _, tc := range []struct {
+		name    string
+		headers http.Header
+		want    int
+		body    string
+	}{
+		{"one value, trimmed", http.Header{"Remote-User": {"  alice "}}, http.StatusOK, "alice"},
+		{"the same twice", http.Header{"Remote-User": {"alice", "alice"}}, http.StatusOK, "alice"},
+		{"two people", http.Header{"Remote-User": {"alice", "mallory"}}, http.StatusForbidden, "twice"},
+		{"one and an empty one", http.Header{"Remote-User": {"alice", ""}}, http.StatusForbidden, "twice"},
+		{"a mail address", http.Header{"Remote-User": {"anna+mesh@example.org"}}, http.StatusOK, "anna&#43;mesh@example.org"},
+		{"letters beyond ASCII", http.Header{"Remote-User": {"łukasz"}}, http.StatusOK, "łukasz"},
+		{"a combining mark", http.Header{"Remote-User": {"jose\u0301"}}, http.StatusOK, "jose\u0301"},
+		{"a space", http.Header{"Remote-User": {"alice smith"}}, http.StatusForbidden, "no valid user"},
+		{"a quote", http.Header{"Remote-User": {`alice"`}}, http.StatusForbidden, "no valid user"},
+		{"too long", http.Header{"Remote-User": {strings.Repeat("a", 129)}}, http.StatusForbidden, "no valid user"},
+	} {
+		code, body := get(tc.headers)
+		if code != tc.want || !strings.Contains(body, tc.body) {
+			t.Errorf("%s: %d, body without %q", tc.name, code, tc.body)
+		}
+	}
+}
+
+func TestDisplayNameAndSignOut(t *testing.T) {
+	srv, _ := newTestServer(t, "file")
+	page := func(headers http.Header) string {
+		req := httptest.NewRequest(http.MethodGet, "/admin/", nil)
+		req.Header = headers
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET / = %d", rec.Code)
+		}
+		return rec.Body.String()
+	}
+
+	body := page(http.Header{"Remote-User": {"alice"}, "Remote-Name": {" Alice Example "}})
+	for _, want := range []string{
+		`<span class="avatar" aria-hidden="true">A</span>`,
+		`<span class="user-name" title="alice">Alice Example</span>`,
+		`Signed in as <span title="alice">Alice Example</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page without %q", want)
+		}
+	}
+	if strings.Contains(body, "Sign out") {
+		t.Error("a sign-out link without sign_out_url")
+	}
+
+	// The user name stands in for a missing, conflicting or unprintable name; a long one is cut.
+	for _, name := range [][]string{nil, {"Alice", "Mallory"}, {"Al\x7fice"}} {
+		h := http.Header{"Remote-User": {"alice"}}
+		if name != nil {
+			h["Remote-Name"] = name
+		}
+		if body := page(h); !strings.Contains(body, `<span class="user-name" title="alice">alice</span>`) {
+			t.Errorf("name %q: not the user name", name)
+		}
+	}
+	long := strings.Repeat("ż", 80)
+	if body := page(http.Header{"Remote-User": {"alice"}, "Remote-Name": {long}}); !strings.Contains(body, strings.Repeat("ż", 63)+"…<") {
+		t.Error("a long name not cut to 64 characters")
+	}
+	// The name is escaped like any text.
+	if body := page(http.Header{"Remote-User": {"alice"}, "Remote-Name": {"<b>Al</b>"}}); strings.Contains(body, "<b>Al</b>") {
+		t.Error("the name not escaped")
+	}
+
+	srv.cfg.SignOutURL = "https://auth.example.org/logout?rd=https%3A%2F%2Fmesh.example.org%2Fadmin%2F"
+	body = page(http.Header{"Remote-User": {"alice"}})
+	if !strings.Contains(body, `<a class="sign-out" href="https://auth.example.org/logout?rd=https%3A%2F%2Fmesh.example.org%2Fadmin%2F">Sign out</a>`) {
+		t.Errorf("no sign-out link to sign_out_url in %s", body[strings.Index(body, `class="user"`):][:300])
+	}
+}
+
+func TestDevUserAndCustomNameHeader(t *testing.T) {
+	srv, _ := newTestServer(t, "file")
+	srv.cfg.Auth.DevUser = "dev"
+	code := func(h http.Header) int {
+		req := httptest.NewRequest(http.MethodGet, "/admin/nodes", nil)
+		req.Header = h
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	// The development person stands in for a missing or blank header, not for a bad one.
+	for _, tc := range []struct {
+		h    http.Header
+		want int
+	}{
+		{http.Header{}, http.StatusOK},
+		{http.Header{"Remote-User": {"  "}}, http.StatusOK},
+		{http.Header{"Remote-User": {"a b"}}, http.StatusForbidden},
+		{http.Header{"Remote-User": {"alice", "bob"}}, http.StatusForbidden},
+	} {
+		if got := code(tc.h); got != tc.want {
+			t.Errorf("dev_user with %v = %d, want %d", tc.h, got, tc.want)
+		}
+	}
+
+	// Another name header; a display name never admits anyone.
+	srv.cfg.Auth.DevUser = ""
+	srv.cfg.Auth.NameHeader = "X-Display-Name"
+	srv.cfg.Auth.RequiredUsers = []string{"alice"}
+	if got := code(http.Header{"Remote-User": {"bob"}, "X-Display-Name": {"alice"}}); got != http.StatusForbidden {
+		t.Errorf("a display name of a listed person admitted bob: %d", got)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/admin/", nil)
+	req.Header = http.Header{"Remote-User": {"alice"}, "X-Display-Name": {"Alice"}, "Remote-Name": {"Wrong"}}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if body := rec.Body.String(); !strings.Contains(body, `title="alice">Alice</span>`) || strings.Contains(body, "Wrong") {
+		t.Error("the configured name header not the one shown")
+	}
+
+	// "-" turns the display name off.
+	srv.cfg.Auth.NameHeader = config.NameHeaderOff
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if body := rec.Body.String(); !strings.Contains(body, `title="alice">alice</span>`) {
+		t.Error(`name_header "-" still shows a display name`)
+	}
+
+	// A path as sign_out_url.
+	srv.cfg.SignOutURL = "/logout?rd=a&x=b"
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if body := rec.Body.String(); !strings.Contains(body, `href="/logout?rd=a&amp;x=b">Sign out</a>`) {
+		t.Error("no sign-out link to a path")
+	}
+}

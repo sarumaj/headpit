@@ -21,7 +21,11 @@
     <a href="{{.BasePath}}/policy" {{if eq .Nav "policy"}}aria-current="page"{{end}}>Policy</a>
     <a href="{{.BasePath}}/settings" {{if eq .Nav "settings"}}aria-current="page"{{end}}>Settings</a>
   </nav>
-  <div class="user"><span class="avatar" aria-hidden="true">{{initial .Person}}</span><span>{{.Person}}</span></div>
+  <div class="user">
+    <span class="avatar" aria-hidden="true">{{initial .Name}}</span>
+    <span class="user-name" title="{{.Person}}">{{.Name}}</span>
+    {{with .SignOutURL}}<a class="sign-out" href="{{.}}">Sign out</a>{{end}}
+  </div>
 </header>
 <main id="main" class="page">
 {{with .Flash}}
@@ -73,7 +77,7 @@
 {{define "foot"}}</main>
 <footer class="footer">
   <span>headpit {{.Version}}</span>
-  <span>Signed in as {{.Person}}</span>
+  <span>Signed in as <span title="{{.Person}}">{{.Name}}</span></span>
 </footer>
 </body>
 </html>

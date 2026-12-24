@@ -37,6 +37,8 @@ func (s *Server) baseView(r *http.Request, title, nav string, pend []pending.Req
 		Nav:            nav,
 		BasePath:       s.cfg.BasePath,
 		Person:         person,
+		Name:           s.displayName(r, person),
+		SignOutURL:     s.cfg.SignOutURL,
 		Version:        s.version,
 		Flash:          s.takeFlash(r, person),
 		PendingCount:   len(pend),
