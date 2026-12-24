@@ -19,14 +19,21 @@ import (
 
 // Config holds the runtime configuration for headpit.
 type Config struct {
-	Listen    string          `yaml:"listen"`
-	BasePath  string          `yaml:"base_path"`
-	PublicURL string          `yaml:"public_url"`
-	Auth      AuthConfig      `yaml:"auth"`
-	Headscale HeadscaleConfig `yaml:"headscale"`
-	SSH       SSHConfig       `yaml:"ssh"`
-	Grants    GrantsConfig    `yaml:"grants"`
+	Listen    string `yaml:"listen"`
+	BasePath  string `yaml:"base_path"`
+	PublicURL string `yaml:"public_url"`
+	// SignOutURL is where the "Sign out" link leads: the proxy's logout, with a way back
+	// (Authelia: https://auth.example.org/logout?rd=<headpit's URL>). Empty, no link.
+	SignOutURL string          `yaml:"sign_out_url"`
+	Auth       AuthConfig      `yaml:"auth"`
+	Headscale  HeadscaleConfig `yaml:"headscale"`
+	SSH        SSHConfig       `yaml:"ssh"`
+	Grants     GrantsConfig    `yaml:"grants"`
 }
+
+// NameHeaderOff as auth.name_header turns the display name off, for a proxy that neither sets
+// nor clears the header.
+const NameHeaderOff = "-"
 
 // ListenSystemd is the listen value that takes the socket systemd passes (socket activation).
 const ListenSystemd = "systemd"
@@ -34,6 +41,10 @@ const ListenSystemd = "systemd"
 // AuthConfig controls reverse-proxy authentication.
 type AuthConfig struct {
 	UserHeader string `yaml:"user_header"`
+	// NameHeader holds the person's display name (Authelia's Remote-Name), shown instead of
+	// the user name where present. Only shown, never trusted for a decision; NameHeaderOff
+	// shows the user name always.
+	NameHeader string `yaml:"name_header"`
 	// DevUser names the person of requests without the header, for local development only:
 	// it is refused unless headpit listens on a loopback TCP address.
 	DevUser string `yaml:"dev_user"`
@@ -85,6 +96,7 @@ func Default() Config {
 		BasePath: "/admin",
 		Auth: AuthConfig{
 			UserHeader:      "Remote-User",
+			NameHeader:      "Remote-Name",
 			GroupsHeader:    "Remote-Groups",
 			GroupsSeparator: ",",
 		},
@@ -134,7 +146,11 @@ func applyEnv(cfg *Config) error {
 		cfg.BasePath = v
 	}
 	setStr("HEADPIT_PUBLIC_URL", &cfg.PublicURL)
+	// SIGN_OUT_URL is the name the family's other apps read; headpit's own wins.
+	setStr("SIGN_OUT_URL", &cfg.SignOutURL)
+	setStr("HEADPIT_SIGN_OUT_URL", &cfg.SignOutURL)
 	setStr("HEADPIT_USER_HEADER", &cfg.Auth.UserHeader)
+	setStr("HEADPIT_NAME_HEADER", &cfg.Auth.NameHeader)
 	setStr("HEADPIT_GROUPS_HEADER", &cfg.Auth.GroupsHeader)
 	if v, ok := os.LookupEnv("HEADPIT_GROUPS_SEPARATOR"); ok && v != "" {
 		cfg.Auth.GroupsSeparator = v
@@ -179,6 +195,9 @@ func (c *Config) normalize() {
 	}
 	if c.Auth.UserHeader == "" {
 		c.Auth.UserHeader = "Remote-User"
+	}
+	if c.Auth.NameHeader == "" {
+		c.Auth.NameHeader = "Remote-Name"
 	}
 	if c.Auth.GroupsHeader == "" {
 		c.Auth.GroupsHeader = "Remote-Groups"
@@ -229,6 +248,9 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("public_url %q must be a valid http(s) origin", c.PublicURL))
 		}
 	}
+	if c.SignOutURL != "" && !validSignOutURL(c.SignOutURL) {
+		errs = append(errs, fmt.Errorf("sign_out_url %q must be an http(s) URL or a path starting with /", c.SignOutURL))
+	}
 	u, err := url.Parse(c.Headscale.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		errs = append(errs, fmt.Errorf("headscale.url %q must be a valid http(s) URL", c.Headscale.URL))
@@ -240,6 +262,19 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("grants.dir and grants.settings_file must both be set or both empty"))
 	}
 	return errors.Join(errs...)
+}
+
+// validSignOutURL reports whether raw is an absolute http(s) URL or a path on this host (not
+// "//host", which a browser reads as another host).
+func validSignOutURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || strings.ContainsAny(raw, " \t\r\n") {
+		return false
+	}
+	if u.Scheme == "" && u.Host == "" {
+		return strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//")
+	}
+	return (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 // CheckFiles verifies that configured required files exist and are readable (used by `headpit check`).

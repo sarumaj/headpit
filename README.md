@@ -31,6 +31,9 @@ first-class support for Tailscale SSH check approvals and temporary root grants.
   API keys, showing newly generated secrets exactly once.
 - **Policy (`/policy`):** read-only viewer in `file` mode, live HuJSON editor in `database` mode,
   and policy validation via `/api/v1/policy/check`.
+- **Who is signed in:** the top bar and the footer show the person's display name (the proxy's
+  `Remote-Name`, else the user name) and, with `sign_out_url`, a link to the proxy's sign-out.
+  The interface is in English only.
 - **Settings & operations (`/settings`, `/healthz`, `/metrics`):** Headscale health and latency,
   read-only parsed `config.yaml` (with secrets redacted), node IP backfill, and Prometheus metrics.
 
@@ -72,6 +75,12 @@ while.
   TCP address beyond loopback (a container) needs `auth.trusted_proxies`, the proxy's addresses;
   other senders' headers are ignored. `auth.dev_user` (a person for requests without the header,
   for development) works only on a loopback address.
+- **One identity, plainly spelled:** the user header must hold one name (copies with the same
+  value count as one; differing copies, as from a proxy that adds instead of replacing, are
+  refused) of letters, digits and `._@+-`, at most 128 bytes. Other names (`DOMAIN\alice`, one
+  with a space) get `403`: check the proxy's names before upgrading from 0.3. The display name is
+  only shown and falls back to the user name when it is missing, repeated with differing values
+  or unprintable.
 - **Who may use it, checked again:** with `auth.required_groups` or `auth.required_users`, only a
   person in one of those groups or named in the list gets in, also when the proxy's rule lets more
   people through.
@@ -89,31 +98,34 @@ while.
 
 See [examples/headpit.yml](examples/headpit.yml) and [examples/headpit.service](examples/headpit.service).
 
-| Key                      | Environment override            | Description                                               |
-| ------------------------ | ------------------------------- | --------------------------------------------------------- |
-| `listen`                 | `HEADPIT_LISTEN`                | TCP address (`127.0.0.1:3380`), `unix:/path` or `systemd` |
-| `base_path`              | `HEADPIT_BASE_PATH`             | URL prefix (`/admin` or empty for `/`)                    |
-| `public_url`             | `HEADPIT_PUBLIC_URL`            | Public origin used for `Origin` CSRF checks               |
-| `auth.user_header`       | `HEADPIT_USER_HEADER`           | Trusted proxy header naming the admin (`Remote-User`)     |
-| `auth.trusted_proxies`   | `HEADPIT_TRUSTED_PROXIES`       | Proxy addresses or CIDRs, for a non-loopback TCP listen   |
-| `auth.groups_header`     | `HEADPIT_GROUPS_HEADER`         | Header with the person's groups (`Remote-Groups`)         |
-| `auth.groups_separator`  | `HEADPIT_GROUPS_SEPARATOR`      | Separator in the groups header (`,`; Authentik: `\|`)     |
-| `auth.required_groups`   | `HEADPIT_REQUIRED_GROUPS`       | Groups that may use headpit (any one; default: no check)  |
-| `auth.required_users`    | `HEADPIT_REQUIRED_USERS`        | People who may use headpit, besides those groups          |
-| `headscale.url`          | `HEADPIT_HEADSCALE_URL`         | Headscale API URL (`http://127.0.0.1:8380`)               |
-| `headscale.api_key_file` | `HEADPIT_API_KEY_FILE`          | Path to Headscale API key (or `CREDENTIALS_DIRECTORY`)    |
-| `headscale.config_file`  | `HEADPIT_HEADSCALE_CONFIG_FILE` | Optional read-only Headscale `config.yaml`                |
-| `headscale.policy_file`  | `HEADPIT_HEADSCALE_POLICY_FILE` | Optional read-only Headscale `policy.hujson`              |
-| `ssh.pending_file`       | `HEADPIT_PENDING_FILE`          | Optional file with Headscale `SSH check pending` lines    |
-| `ssh.decisions_file`     | `HEADPIT_DECISIONS_FILE`        | Optional file keeping decisions across restarts           |
-| `grants.dir`             | `HEADPIT_GRANTS_DIR`            | Optional directory for `<host>.json` root grants          |
-| `grants.settings_file`   | `HEADPIT_GRANTS_SETTINGS_FILE`  | Optional settings JSON (`hosts`, `max_minutes`)           |
+| Key                      | Environment override                   | Description                                               |
+| ------------------------ | -------------------------------------- | --------------------------------------------------------- |
+| `listen`                 | `HEADPIT_LISTEN`                       | TCP address (`127.0.0.1:3380`), `unix:/path` or `systemd` |
+| `base_path`              | `HEADPIT_BASE_PATH`                    | URL prefix (`/admin` or empty for `/`)                    |
+| `public_url`             | `HEADPIT_PUBLIC_URL`                   | Public origin used for `Origin` CSRF checks               |
+| `sign_out_url`           | `HEADPIT_SIGN_OUT_URL`, `SIGN_OUT_URL` | Link of "Sign out" (proxy logout; default: no link)       |
+| `auth.user_header`       | `HEADPIT_USER_HEADER`                  | Trusted proxy header naming the admin (`Remote-User`)     |
+| `auth.name_header`       | `HEADPIT_NAME_HEADER`                  | Header with the display name, only shown (`Remote-Name`)  |
+| `auth.trusted_proxies`   | `HEADPIT_TRUSTED_PROXIES`              | Proxy addresses or CIDRs, for a non-loopback TCP listen   |
+| `auth.groups_header`     | `HEADPIT_GROUPS_HEADER`                | Header with the person's groups (`Remote-Groups`)         |
+| `auth.groups_separator`  | `HEADPIT_GROUPS_SEPARATOR`             | Separator in the groups header (`,`; Authentik: `\|`)     |
+| `auth.required_groups`   | `HEADPIT_REQUIRED_GROUPS`              | Groups that may use headpit (any one; default: no check)  |
+| `auth.required_users`    | `HEADPIT_REQUIRED_USERS`               | People who may use headpit, besides those groups          |
+| `headscale.url`          | `HEADPIT_HEADSCALE_URL`                | Headscale API URL (`http://127.0.0.1:8380`)               |
+| `headscale.api_key_file` | `HEADPIT_API_KEY_FILE`                 | Path to Headscale API key (or `CREDENTIALS_DIRECTORY`)    |
+| `headscale.config_file`  | `HEADPIT_HEADSCALE_CONFIG_FILE`        | Optional read-only Headscale `config.yaml`                |
+| `headscale.policy_file`  | `HEADPIT_HEADSCALE_POLICY_FILE`        | Optional read-only Headscale `policy.hujson`              |
+| `ssh.pending_file`       | `HEADPIT_PENDING_FILE`                 | Optional file with Headscale `SSH check pending` lines    |
+| `ssh.decisions_file`     | `HEADPIT_DECISIONS_FILE`               | Optional file keeping decisions across restarts           |
+| `grants.dir`             | `HEADPIT_GRANTS_DIR`                   | Optional directory for `<host>.json` root grants          |
+| `grants.settings_file`   | `HEADPIT_GRANTS_SETTINGS_FILE`         | Optional settings JSON (`hosts`, `max_minutes`)           |
 
 ## Authentication
 
 headpit has no login of its own: it takes the person from a header that an authenticating proxy
 sets, and optionally their groups from another. Any proxy that authenticates every request and
-overwrites those headers works; these are the settings for common ones.
+overwrites those headers works, as long as its user names fit headpit's (letters, digits and
+`._@+-`, [above](#security-model)); these are the settings for common ones.
 
 | Proxy                                  | `user_header`          | `groups_header`      | `groups_separator` |
 | -------------------------------------- | ---------------------- | -------------------- | ------------------ |
@@ -130,6 +142,11 @@ overwrites those headers works; these are the settings for common ones.
   it. A proxy that names no groups (Tailscale Serve) uses `required_users`.
 - **A group header sent once per group** (as oauth2-proxy can) is read in full, as is one header
   with a separator.
+- **The display name** (`auth.name_header`, Authelia's `Remote-Name`) should come from the proxy
+  too, or be cleared there: it is only shown, but a visitor's own would be shown to them. With
+  `name_header: "-"` headpit shows the user name only.
+- **Signing out** is the proxy's: set `sign_out_url` to its logout with a way back, for Authelia
+  `https://auth.example.org/logout?rd=https%3A%2F%2Fmesh.example.org%2Fadmin%2F`.
 - A proxy that sends a signed token instead (Cloudflare Access, Pomerium's JWT) needs a proxy in
   front that turns it into headers: headpit does not verify tokens.
 
@@ -140,15 +157,20 @@ location ^~ /admin {
   auth_request /internal/authelia/authz;
   auth_request_set $user $upstream_http_remote_user;
   auth_request_set $groups $upstream_http_remote_groups;
+  auth_request_set $name $upstream_http_remote_name;
   proxy_set_header Remote-User $user;
   proxy_set_header Remote-Groups $groups;
+  proxy_set_header Remote-Name $name;
+  proxy_set_header Remote-Email "";
   proxy_pass http://unix:/run/headpit.sock:;
 }
 ```
 
 ```yaml
+sign_out_url: https://auth.example.org/logout?rd=https%3A%2F%2Fmesh.example.org%2Fadmin%2F
 auth:
   user_header: Remote-User
+  name_header: Remote-Name
   groups_header: Remote-Groups
   required_groups: [admins]
 ```

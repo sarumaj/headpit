@@ -4,10 +4,14 @@
 listen: systemd
 base_path: /admin
 public_url: https://mesh.example.org
+# Optional: the "Sign out" link, the proxy's logout with the way back (here Authelia's).
+sign_out_url: https://auth.example.org/logout?rd=https%3A%2F%2Fmesh.example.org%2Fadmin%2F
 
 auth:
   # The header the authenticating proxy sets (Authelia's Remote-User).
   user_header: Remote-User
+  # The display name, only shown (Authelia's Remote-Name; else the user name).
+  name_header: Remote-Name
   # Only a person in one of these groups (the proxy's Remote-Groups) gets in.
   groups_header: Remote-Groups
   required_groups: [admins]
