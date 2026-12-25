@@ -41,6 +41,24 @@
   </a>
 </section>
 
+{{if or .Attention .Unchecked}}
+<section class="panel" aria-labelledby="attention-title">
+  <div class="panel-head">
+    <h2 id="attention-title">Needs attention</h2>
+    {{if .Attention}}<span class="badge warn">{{len .Attention}}</span>{{end}}
+  </div>
+  {{with .Unchecked}}<p class="notice warn small">Could not check the {{join . " and "}}: this list may miss some.</p>{{end}}
+  <ul class="attention">
+    {{range .Attention}}
+    <li class="{{.Kind}}">
+      <span class="badge {{.Kind}}">{{if eq .Kind "danger"}}now{{else}}soon{{end}}</span>
+      <span><a href="{{.Href}}">{{.Label}}</a> {{.Text}}{{if not .At.IsZero}} {{tt .At .AtMode $.Now}}{{end}}.{{if .ActionHref}} <a href="{{.ActionHref}}">{{.Action}}</a>{{end}}</span>
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+
 <div class="grid-2">
   <section class="panel">
     <div class="panel-head">
@@ -48,7 +66,9 @@
       <span class="badge info">1h · ephemeral</span>
     </div>
     <p class="small muted">Lets one device join for the next hour without signing in. Headscale removes it soon after it goes offline: for a quick test or a temporary machine.</p>
+    {{if .UsersFailed}}<p class="notice warn small">The user list could not be loaded, so no key can be made here now.</p>{{end}}
     <form class="form-row" method="post" action="{{.BasePath}}/keys/preauth/create">
+      <fieldset class="plain" {{if .UsersFailed}}disabled{{end}}>
       <input type="hidden" name="ephemeral" value="1">
       <input type="hidden" name="expires_in" value="1h">
       <input type="hidden" name="redirect" value="{{.BasePath}}/">
@@ -60,6 +80,7 @@
         </select>
       </label>
       <button type="submit">Generate 1h key</button>
+      </fieldset>
     </form>
   </section>
 
@@ -71,16 +92,16 @@
     </div>
     <p class="small muted">Root on a server for a limited time; it ends by itself.</p>
     {{if .Grants}}
-    <div class="table-wrap">
+    <div class="table-wrap stack">
       <table>
         <thead><tr><th>Server</th><th>Until</th><th>By</th><th></th></tr></thead>
         <tbody>
         {{range .Grants}}
         <tr data-expires-row>
-          <td><strong>{{.Host}}</strong></td>
-          <td class="num">{{tt .Until "clockleft" $.Now}}</td>
-          <td>{{.By}}</td>
-          <td>
+          <td class="title"><strong>{{.Host}}</strong></td>
+          <td class="num" data-label="Until">{{tt .Until "clockleft" $.Now}}</td>
+          <td data-label="By">{{.By}}</td>
+          <td class="actions">
             <form class="inline" method="post" action="{{$.BasePath}}/grants/revoke" data-confirm="Revoke root on {{.Host}} now?">
               <input type="hidden" name="host" value="{{.Host}}">
               <input type="hidden" name="redirect" value="{{$.BasePath}}/">
@@ -108,19 +129,19 @@
     <span class="badge info">{{len .EphemeralNodes}}</span>
   </div>
   <p class="small muted">Joined with an ephemeral key; they leave the network on their own once offline.</p>
-  <div class="table-wrap">
+  <div class="table-wrap stack">
     <table>
-      <thead><tr><th>Device</th><th>User</th><th>IP</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Device</th><th>User</th><th>IP</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
       {{range .EphemeralNodes}}
       <tr>
-        <td><a class="node-link" href="{{$.BasePath}}/nodes/{{.ID}}">{{.DisplayName}}</a></td>
-        <td>{{if .IsTagged}}<span class="muted">tagged</span>{{else if .User}}{{.User.Name}}{{else}}—{{end}}</td>
-        <td>{{range .IPAddresses}}<span class="ip-chip">{{.}}</span> {{end}}</td>
-        <td>{{if .Online}}<span class="badge ok">online</span>{{else}}<span class="badge">offline</span>{{end}}</td>
-        <td>
-          <form class="inline" method="post" action="{{$.BasePath}}/nodes/{{.ID}}/delete" data-confirm="Remove temporary device {{.DisplayName}}?">
-            <button class="danger xs" type="submit">Disconnect</button>
+        <td class="title"><a class="node-link" href="{{$.BasePath}}/nodes/{{.ID}}">{{.DisplayName}}</a></td>
+        <td data-label="User">{{if .IsTagged}}<span class="muted">tagged</span>{{else if .User}}{{.User.Name}}{{else}}—{{end}}</td>
+        <td data-label="IP">{{range .IPAddresses}}<span class="ip-chip">{{.}}</span> {{end}}</td>
+        <td data-label="Status">{{template "status" (statusArgs . $.Now)}}</td>
+        <td class="actions">
+          <form class="inline" method="post" action="{{$.BasePath}}/nodes/{{.ID}}/delete" data-confirm="Remove temporary device {{.DisplayName}}{{if and .User (not .IsTagged)}} ({{.User.Name}}){{end}} now?">
+            <button class="danger xs" type="submit" aria-label="Remove {{.DisplayName}}">Remove</button>
           </form>
         </td>
       </tr>
@@ -137,15 +158,16 @@
     <h2>Offline nodes</h2>
     <span class="badge warn">{{len .OfflineNodes}}</span>
   </div>
-  <div class="table-wrap">
+  <div class="table-wrap stack">
     <table>
-      <thead><tr><th>Device</th><th>Tags</th><th>Last seen</th></tr></thead>
+      <thead><tr><th>Device</th><th>Owner</th><th>Last seen</th><th><span class="sr-only">Hint</span></th></tr></thead>
       <tbody>
       {{range .OfflineNodes}}
       <tr>
-        <td><a class="node-link" href="{{$.BasePath}}/nodes/{{.ID}}">{{.DisplayName}}</a></td>
-        <td><div class="tag-list">{{range .Tags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">none</span>{{end}}</div></td>
-        <td class="muted small">{{ttStr .LastSeen "ago" $.Now "never"}}</td>
+        <td class="title"><a class="node-link" href="{{$.BasePath}}/nodes/{{.ID}}">{{.DisplayName}}</a></td>
+        <td data-label="Owner">{{if .IsTagged}}<div class="tag-list">{{range .Tags}}<span class="badge">{{.}}</span>{{end}}</div>{{else if .User}}{{.User.Name}}{{else}}—{{end}}</td>
+        <td data-label="Last seen" class="small">{{ttStr .LastSeen "clockago" $.Now "never"}}</td>
+        <td class="small">{{if .IsExpired $.Now}}<span class="badge danger">key expired</span> <a href="{{$.BasePath}}/keys?preset={{if .IsTagged}}server{{else}}family{{if .User}}&amp;user={{.User.ID}}{{end}}{{end}}#create">Send a new key</a>{{else}}<span class="muted">Comes back when the device is on and online.</span>{{end}}</td>
       </tr>
       {{end}}
       </tbody>

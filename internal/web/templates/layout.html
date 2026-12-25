@@ -34,11 +34,11 @@
 {{end}}
 {{define "connect"}}
 {{$server := or .LoginServer "https://<server URL>"}}
-<section class="panel" id="connect">
-  <div class="panel-head">
+<details class="panel connect" id="connect" {{if .ConnectOpen}}open{{end}}>
+  <summary class="panel-head">
     <h2>Connect a device</h2>
     <span class="badge info">Tailscale app</span>
-  </div>
+  </summary>
   <p class="small muted">Devices join with the ordinary Tailscale app, signed in at this server instead of Tailscale's.</p>
   <ol class="steps">
     <li>Install Tailscale: <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">tailscale.com/download</a>.</li>
@@ -46,7 +46,7 @@
       <strong>Computer with a terminal</strong> (Linux, macOS, Windows): run
       <div class="secret-box">
         <code>tailscale up --login-server {{$server}}</code>
-        <button type="button" class="copy-btn" data-copy="tailscale up --login-server {{$server}}">Copy</button>
+        <button type="button" class="copy-btn" data-copy="tailscale up --login-server {{$server}}" aria-label="Copy connection command">Copy</button>
       </div>
       <span class="small muted">It prints a link: open it to sign in, or send it to an admin, who registers the device under <a href="{{.BasePath}}/nodes#register">Nodes</a>.</span>
     </li>
@@ -57,12 +57,12 @@
     </li>
     {{if .LoginServer}}<li><strong>macOS or Windows app</strong>: follow <a href="{{.LoginServer}}/apple" target="_blank" rel="noopener noreferrer">the macOS steps</a> or <a href="{{.LoginServer}}/windows" target="_blank" rel="noopener noreferrer">the Windows steps</a> on the server.</li>{{end}}
   </ol>
-</section>
+</details>
 {{end}}
 {{define "foot"}}</main>
 <footer class="footer">
   <span>headpit {{.Version}}</span>
-  <span>Signed in as <span title="{{.Person}}">{{.Name}}</span></span>
+  <span>Signed in as <span title="{{.Person}}">{{.Name}}</span>{{with .SignOutURL}} · <a href="{{.}}">Sign out</a>{{end}}</span>
 </footer>
 </body>
 </html>

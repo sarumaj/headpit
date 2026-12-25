@@ -30,6 +30,12 @@ type fakeHeadscale struct {
 	rejected   []string
 	deleted    []string
 	savedPol   string
+	// failUsers makes the user list fail, as an unreachable Headscale would.
+	failUsers bool
+	// failKeys makes the pre-auth key list fail.
+	failKeys bool
+	// laptopExpiry is laptop-alice's key expiry (RFC 3339; empty: never).
+	laptopExpiry string
 	// calls records every request but the reads, as "METHOD /path" with the body's JSON.
 	calls []string
 }
@@ -99,7 +105,8 @@ func newTestServer(t *testing.T, policyMode string) (*Server, *fakeHeadscale) {
 						"id": "2", "givenName": "laptop-alice", "name": "laptop", "online": true,
 						"ipAddresses": []string{"100.64.0.2"},
 						"user":        map[string]any{"id": "1", "name": "alice"},
-						"preAuthKey":  map[string]any{"ephemeral": true},
+						"preAuthKey":  map[string]any{"ephemeral": fake.laptopExpiry == ""},
+						"expiry":      fake.laptopExpiry,
 					},
 				},
 			})
@@ -130,6 +137,8 @@ func newTestServer(t *testing.T, policyMode string) (*Server, *fakeHeadscale) {
 		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/node/1":
 			fake.deleted = append(fake.deleted, "1")
 			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/user" && fake.failUsers:
+			http.Error(w, `{"message":"database is locked"}`, http.StatusInternalServerError)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/user":
 			_ = json.NewEncoder(w).Encode(map[string]any{"users": []map[string]any{{"id": "1", "name": "alice"}}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/user":
@@ -145,6 +154,8 @@ func newTestServer(t *testing.T, policyMode string) (*Server, *fakeHeadscale) {
 			_ = json.NewEncoder(w).Encode(map[string]any{})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/node/backfillips":
 			_ = json.NewEncoder(w).Encode(map[string]any{"changes": []string{}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/preauthkey" && fake.failKeys:
+			http.Error(w, `{"message":"database is locked"}`, http.StatusInternalServerError)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/preauthkey":
 			_ = json.NewEncoder(w).Encode(map[string]any{"preAuthKeys": []map[string]any{
 				{"id": "1", "key": "hskey-auth-usable", "expiration": "2026-12-06T21:30:00Z", "createdAt": "2026-12-06T20:00:00Z"},

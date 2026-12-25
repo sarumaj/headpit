@@ -2,72 +2,91 @@
 <div class="page-head">
   <div>
     <h1>Nodes</h1>
-    <p class="muted">{{len .Nodes}} of {{.Total}} devices. Each device (a node) has fixed addresses in the network; open one to rename it, tag it or approve its routes.</p>
+    <p class="muted"><span data-node-count>{{.Shown}}</span> of {{.Total}} devices. Each device (a node) has fixed addresses in the network; open one to rename it, tag it or approve its routes.</p>
   </div>
-  <div class="actions">
-    <input type="search" placeholder="Filter nodes…" title="By name, address, person or tag" value="{{.Query}}" data-node-search aria-label="Filter nodes">
-  </div>
+  <form class="actions" method="get" action="{{.BasePath}}/nodes" role="search">
+    {{if .Filter}}<input type="hidden" name="filter" value="{{.Filter}}">{{end}}
+    {{if .Sort}}<input type="hidden" name="sort" value="{{.Sort}}">{{end}}
+    <input type="search" name="q" placeholder="Filter nodes…" title="By name, address, person or tag" value="{{.Query}}" data-node-search aria-label="Filter nodes by name, address, person or tag">
+  </form>
 </div>
 
 {{if .APIError}}
 <div class="notice danger" role="alert"><p><strong>Headscale API error:</strong> {{.APIError}}</p></div>
 {{end}}
 
-<div class="chips" aria-label="Node filters">
-  <a class="chip" href="{{.BasePath}}/nodes" {{if eq .Filter ""}}aria-current="true"{{end}}>All</a>
-  <a class="chip" href="{{.BasePath}}/nodes?filter=online" {{if eq .Filter "online"}}aria-current="true"{{end}}>Online</a>
-  <a class="chip" href="{{.BasePath}}/nodes?filter=offline" {{if eq .Filter "offline"}}aria-current="true"{{end}}>Offline</a>
-  <a class="chip" href="{{.BasePath}}/nodes?filter=servers" {{if eq .Filter "servers"}}aria-current="true"{{end}}>Servers</a>
-  <a class="chip" href="{{.BasePath}}/nodes?filter=ephemeral" {{if eq .Filter "ephemeral"}}aria-current="true"{{end}}>Ephemeral</a>
-  <a class="chip" href="{{.BasePath}}/nodes?filter=routes" {{if eq .Filter "routes"}}aria-current="true"{{end}}>Pending routes</a>
-</div>
+<nav class="chips" aria-label="Node filters">
+  {{$q := .Query}}
+  {{range $f := nodeFilters}}
+  <a class="chip" href="{{$.BasePath}}/nodes?{{if $f.Value}}filter={{$f.Value}}&amp;{{end}}{{if $q}}q={{$q}}&amp;{{end}}sort={{$.Sort}}" {{if eq $.Filter $f.Value}}aria-current="true"{{end}}>{{$f.Label}}</a>
+  {{end}}
+</nav>
+<nav class="chips small" aria-label="Sort nodes">
+  <span class="muted">Sort:</span>
+  <a class="chip" href="{{.BasePath}}/nodes?filter={{.Filter}}&amp;q={{.Query}}" {{if eq .Sort ""}}aria-current="true"{{end}}>Online first</a>
+  <a class="chip" href="{{.BasePath}}/nodes?filter={{.Filter}}&amp;q={{.Query}}&amp;sort=seen" {{if eq .Sort "seen"}}aria-current="true"{{end}}>Longest offline</a>
+  <a class="chip" href="{{.BasePath}}/nodes?filter={{.Filter}}&amp;q={{.Query}}&amp;sort=expiry" {{if eq .Sort "expiry"}}aria-current="true"{{end}}>Key expiry</a>
+</nav>
 
 <section class="panel">
-  <div class="table-wrap">
+  <div class="table-wrap stack">
     <table>
       <thead>
         <tr>
           <th>Device</th>
-          <th>User</th>
+          <th>User / tags</th>
           <th>IP addresses</th>
-          <th>Tags</th>
           <th>Routes</th>
           <th>Last seen</th>
+          <th>Key expiry</th>
         </tr>
       </thead>
       <tbody>
       {{range .Nodes}}
-      <tr data-node-row="{{.DisplayName}} {{.Name}} {{if .User}}{{.User.Name}}{{end}} {{join .IPAddresses " "}} {{join .Tags " "}}">
-        <td>
-          <span class="dot {{if .Online}}online{{end}}" title="{{if .Online}}Online{{else}}Offline{{end}}"></span>
+      <tr {{if not (nodeMatches . $.Query)}}hidden {{end}}data-node-row="{{.DisplayName}} {{.Name}} {{if .User}}{{.User.Name}}{{end}} {{join .IPAddresses " "}} {{join .Tags " "}}">
+        <td class="title">
+          <span class="dot {{if .Online}}online{{end}}" aria-hidden="true"></span>
           <a class="node-link" href="{{$.BasePath}}/nodes/{{.ID}}">{{.DisplayName}}</a>
           {{if and (ne .Name "") (ne .Name .DisplayName)}}<div class="small muted">{{.Name}}</div>{{end}}
-          {{if .IsEphemeral}}<span class="badge info">ephemeral</span>{{end}}
-          {{if .IsExpired $.Now}}<span class="badge danger">expired</span>{{end}}
+          <div class="tag-list">
+            {{if .IsExitNode}}<span class="badge info">exit node</span>{{else if .OffersExitNode}}<span class="badge warn">offers exit node</span>{{end}}
+            {{if .IsEphemeral}}<span class="badge info">ephemeral</span>{{end}}
+          </div>
         </td>
-        <td>{{if .IsTagged}}<span class="muted">tagged</span>{{else if .User}}{{.User.Name}}{{else}}<span class="muted">—</span>{{end}}</td>
-        <td>
+        <td data-label="User / tags">{{if .IsTagged}}<div class="tag-list">{{range .Tags}}<span class="badge">{{.}}</span>{{end}}</div>{{else if .User}}{{.User.Name}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td data-label="IP addresses">
           {{range .IPAddresses}}
           <div class="ip-chip">
             <span>{{.}}</span>
-            <button type="button" class="copy-btn" data-copy="{{.}}">Copy</button>
+            <button type="button" class="copy-btn" data-copy="{{.}}" aria-label="Copy address {{.}}">Copy</button>
           </div>
           {{end}}
         </td>
-        <td>
-          <div class="tag-list">
-            {{range .Tags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">—</span>{{end}}
-          </div>
-        </td>
-        <td>
+        <td data-label="Routes">
           {{if .ApprovedRoutes}}<span class="badge ok">{{routeCount .ApprovedRoutes}} approved</span>{{end}}
           {{if .PendingRoutes}}<span class="badge warn">{{routeCount .PendingRoutes}} pending</span>{{end}}
           {{if and (not .ApprovedRoutes) (not .PendingRoutes)}}<span class="muted small">—</span>{{end}}
         </td>
-        <td class="muted small">{{if .Online}}<span class="badge ok">online</span>{{else}}{{ttStr .LastSeen "ago" $.Now "never"}}{{end}}</td>
+        <td data-label="Status">{{template "status" (statusArgs . $.Now)}}</td>
+        <td data-label="Key expiry" class="small">
+          {{if .IsExpired $.Now}}<span class="badge danger">expired</span>
+          {{else if expiresWithinWeek . $.Now}}<span class="badge warn">expires {{ttStr .Expiry "in" $.Now ""}}</span>
+          {{else if .HasExpiry}}<span class="muted">{{ttStr .Expiry "date" $.Now ""}}</span>
+          {{else}}<span class="muted">never</span>{{end}}
+        </td>
       </tr>
-      {{else}}
-      <tr><td colspan="6" class="muted">No nodes match this filter.</td></tr>
+      {{end}}
+      {{if .Nodes}}
+      <tr class="empty" data-node-none {{if .Shown}}hidden{{end}}><td colspan="6" class="muted">No nodes match “<span data-node-query>{{.Query}}</span>”. <a href="{{.BasePath}}/nodes">Show all nodes</a></td></tr>
+      {{else if not .NodesFailed}}
+      <tr class="empty">
+        <td colspan="6" class="muted">
+          {{if or .Filter .Query}}No nodes match{{if .Query}} “{{.Query}}”{{else}} this filter{{end}}. <a href="{{.BasePath}}/nodes">Show all nodes</a>{{else}}No devices registered yet. <a href="{{.BasePath}}/#connect">Connect a device</a>{{end}}
+        </td>
+      </tr>
+      {{end}}
+      {{if .NodesFailed}}
+      <tr class="empty"><td colspan="6" class="muted">The nodes could not be loaded (see above).</td></tr>
       {{end}}
       </tbody>
     </table>
@@ -77,7 +96,9 @@
 <section class="panel" id="register">
   <h2>Register a device</h2>
   <p class="small muted">A device that ran <code>tailscale up --login-server …</code> without a key waits for this step. Its link ends in an ID (<code>hskey-authreq-…</code>), or older servers show a key (<code>mkey:…</code>): paste it here and choose whose device it is. New here? See <a href="{{.BasePath}}/#connect">Connect a device</a>.</p>
+  {{if .UsersFailed}}<p class="notice warn small">The user list could not be loaded, so no device can be registered now.</p>{{end}}
   <form class="form-row" method="post" action="{{.BasePath}}/nodes/register">
+    <fieldset class="plain" {{if .UsersFailed}}disabled{{end}}>
     <label class="field">User
       <select name="user" required>
         {{range .Users}}
@@ -86,9 +107,10 @@
       </select>
     </label>
     <label class="field">Node key or Auth ID
-      <input type="text" name="key" placeholder="hskey-authreq-… or mkey:…" required>
+      <input type="text" name="key" placeholder="hskey-authreq-… or mkey:…" autocomplete="off" required>
     </label>
     <button type="submit">Register</button>
+    </fieldset>
   </form>
 </section>
 {{template "foot" .}}

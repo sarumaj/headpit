@@ -107,7 +107,29 @@ type OverviewView struct {
 	Users          []headscale.User
 	EphemeralNodes []headscale.Node
 	OfflineNodes   []headscale.Node
-	Now            time.Time
+	// Attention lists what wants a look soon: expired and expiring keys of nodes, keys and
+	// headpit's own API key.
+	Attention []AttentionItem
+	// Unchecked names the lists the attention check could not read.
+	Unchecked []string
+	// UsersFailed disables the forms that need the user list.
+	UsersFailed bool
+	// ConnectOpen opens the connection guide: no device has joined yet.
+	ConnectOpen bool
+	Now         time.Time
+}
+
+// AttentionItem is one line of the overview's "Needs attention": an object, what is up with
+// it (and since or until when), and the step that helps.
+type AttentionItem struct {
+	Kind       string // "danger" or "warn"
+	Label      string
+	Href       string
+	Text       string
+	At         time.Time
+	AtMode     string
+	Action     string
+	ActionHref string
 }
 
 // SSHView is the data model for templates/ssh.html.
@@ -131,7 +153,15 @@ type NodesView struct {
 	Users    []headscale.User
 	Filter   string
 	Query    string
-	Now      time.Time
+	// Shown counts the nodes that match Query; the others are in Nodes, hidden.
+	Shown int
+	// NodesFailed: the node list could not be loaded (an empty one is no empty mesh then).
+	NodesFailed bool
+	// Sort is "" (online first, by name), "seen" (longest offline first) or "expiry".
+	Sort string
+	// UsersFailed disables registering, which needs the user list.
+	UsersFailed bool
+	Now         time.Time
 }
 
 // RouteOption represents one advertised or approved route on a node; the two exit routes
@@ -150,7 +180,9 @@ type NodeDetailView struct {
 	Node     headscale.Node
 	Routes   []RouteOption
 	TagsText string
-	Now      time.Time
+	// BaseDomain is MagicDNS's domain (from Headscale's configuration), for the rename hint.
+	BaseDomain string
+	Now        time.Time
 }
 
 // UserRow pairs a Headscale user with their node count.
@@ -162,9 +194,11 @@ type UserRow struct {
 // UsersView is the data model for templates/users.html.
 type UsersView struct {
 	BaseView
-	APIError string
-	Users    []UserRow
-	Now      time.Time
+	// UsersFailed: the user list could not be loaded.
+	UsersFailed bool
+	APIError    string
+	Users       []UserRow
+	Now         time.Time
 }
 
 // KeysView is the data model for templates/keys.html.
@@ -177,6 +211,13 @@ type KeysView struct {
 	HiddenKeys int
 	ShowAll    bool
 	APIKeys    []headscale.APIKey
+	// PreAuthFailed and APIKeysFailed say which list could not be loaded.
+	PreAuthFailed bool
+	APIKeysFailed bool
+	// OwnAPIKey is the prefix of the API key headpit itself uses, if listed.
+	OwnAPIKey string
+	// UsersFailed disables the pre-auth key form, which needs the user list.
+	UsersFailed bool
 	// Form fills the pre-auth key form: a preset, else what was submitted last.
 	Form KeyForm
 	// APIExpiresIn is the API key lifetime to show (the submitted one after an error).
@@ -254,7 +295,24 @@ func (s *Server) templateFuncs() template.FuncMap {
 		"keyExpiryChoices": func() any { return keyExpiryChoices },
 		"ttStr":            timeTagString,
 		"join":             strings.Join,
-		"routeCount":       headscale.CountRoutes,
+		"nodeMatches": func(n headscale.Node, query string) bool {
+			return query == "" || nodeMatches(n, strings.ToLower(query))
+		},
+		"nodeFilters": func() any { return nodeFilters },
+		"statusArgs": func(n headscale.Node, now time.Time) any {
+			return struct {
+				Node headscale.Node
+				Now  time.Time
+			}{n, now}
+		},
+		"expiresWithinWeek": func(n headscale.Node, now time.Time) bool {
+			return n.ExpiresWithin(now, 7*24*time.Hour)
+		},
+		"keyExpiresWithinWeek": func(k headscale.PreAuthKey, now time.Time) bool {
+			t, err := time.Parse(time.RFC3339Nano, k.Expiration)
+			return err == nil && t.After(now) && t.Before(now.Add(7*24*time.Hour))
+		},
+		"routeCount": headscale.CountRoutes,
 		"registerMethod": func(raw string) string {
 			name := strings.ToLower(strings.TrimPrefix(raw, "REGISTER_METHOD_"))
 			if name == "" || name == "unspecified" {
@@ -371,4 +429,15 @@ func timeTagString(raw, mode string, now time.Time, empty string) template.HTML 
 		return template.HTML(html.EscapeString(raw)) //nolint:gosec // escaped
 	}
 	return timeTag(t, mode, now)
+}
+
+// nodeFilters are the chips above the nodes list (filterNodes knows each value).
+var nodeFilters = []struct{ Value, Label string }{
+	{"", "All"},
+	{"online", "Online"},
+	{"offline", "Offline"},
+	{"servers", "Servers"},
+	{"exit", "Exit nodes"},
+	{"ephemeral", "Ephemeral"},
+	{"routes", "Pending routes"},
 }

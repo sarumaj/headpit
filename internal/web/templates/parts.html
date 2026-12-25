@@ -129,3 +129,6 @@ which app.js swaps in place when the queue changes. */}}
   {{end}}
 </div>
 {{end}}
+
+{{/* A node's state in words, not only a colour: online, or offline since when. */}}
+{{define "status"}}{{if .Node.Online}}<span class="badge ok">online</span>{{else}}<span class="badge">offline · {{ttStr .Node.LastSeen "ago" .Now "never seen"}}</span>{{end}}{{end}}

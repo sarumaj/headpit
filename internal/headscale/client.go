@@ -242,6 +242,31 @@ func (n Node) HasExpiry() bool {
 	return n.Expiry != "" && !strings.HasPrefix(n.Expiry, "0001-01-01")
 }
 
+// ExpiryTime returns when the node's key expires; ok is false when it never does.
+func (n Node) ExpiryTime() (t time.Time, ok bool) {
+	if !n.HasExpiry() {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, n.Expiry)
+	return t, err == nil
+}
+
+// ExpiresWithin reports whether the node's key is still valid but expires within d.
+func (n Node) ExpiresWithin(now time.Time, d time.Duration) bool {
+	t, ok := n.ExpiryTime()
+	return ok && t.After(now) && !t.After(now.Add(d))
+}
+
+// IsExitNode reports whether the node is an approved exit node.
+func (n Node) IsExitNode() bool {
+	return slices.Contains(n.ApprovedRoutes, ExitRouteV4) || slices.Contains(n.ApprovedRoutes, ExitRouteV6)
+}
+
+// OffersExitNode reports whether the node advertises itself as an exit node.
+func (n Node) OffersExitNode() bool {
+	return slices.Contains(n.AvailableRoutes, ExitRouteV4) || slices.Contains(n.AvailableRoutes, ExitRouteV6)
+}
+
 // Policy matches v1GetPolicyResponse / v1SetPolicyResponse.
 type Policy struct {
 	Policy    string `json:"policy"`
@@ -305,6 +330,16 @@ func (c *Client) apiKey() (string, error) {
 	c.keyMtime = info.ModTime()
 	c.keyMu.Unlock()
 	return key, nil
+}
+
+// UsesAPIKey reports whether the API key with this prefix is the one the client uses, so a
+// page can warn before it expires; the key itself stays inside the client.
+func (c *Client) UsesAPIKey(prefix string) bool {
+	key, err := c.apiKey()
+	// The prefix ends where the secret begins: at "-" (hskey-api-<prefix>-<secret>) or "."
+	// (older <prefix>.<secret>), so a shorter prefix of another key does not count.
+	return err == nil && prefix != "" &&
+		(key == prefix || strings.HasPrefix(key, prefix+"-") || strings.HasPrefix(key, prefix+"."))
 }
 
 func (c *Client) do(ctx context.Context, method, path string, reqBody, respBody any) error {

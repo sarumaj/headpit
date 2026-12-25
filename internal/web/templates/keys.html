@@ -21,7 +21,9 @@
     <a class="chip" href="{{.BasePath}}/keys?preset=server#create" {{if eq .Form.Preset "server"}}aria-current="true"{{end}}>Server (tag, reusable)</a>
     <a class="chip" href="{{.BasePath}}/keys?preset=temporary#create" {{if eq .Form.Preset "temporary"}}aria-current="true"{{end}}>Temporary (ephemeral, 1h)</a>
   </nav>
+  {{if .UsersFailed}}<p class="notice warn small">The user list could not be loaded, so no key can be made now.</p>{{end}}
   <form class="form-stack" method="post" action="{{.BasePath}}/keys/preauth/create">
+    <fieldset class="plain stack-fields" {{if .UsersFailed}}disabled{{end}}>
     <div class="form-row">
       <label class="field">User
         <select name="user">
@@ -52,6 +54,7 @@
       <label class="check"><input type="checkbox" name="ephemeral" value="1" {{if .Form.Ephemeral}}checked{{end}}> Ephemeral: remove the device soon after it goes offline</label>
       <button type="submit">Create pre-auth key</button>
     </div>
+    </fieldset>
   </form>
 </section>
 
@@ -64,22 +67,21 @@
     <a class="small" href="{{.BasePath}}/keys?all=1">Show {{.HiddenKeys}} used or expired</a>
     {{end}}
   </div>
-  <div class="table-wrap">
+  <div class="table-wrap stack">
     <table>
-      <thead><tr><th>ID</th><th>User</th><th>Key</th><th>State</th><th>Tags</th><th>Expires</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Key</th><th>User</th><th>State</th><th>Tags</th><th>Expires</th><th><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
       {{range .PreAuthKeys}}
       <tr>
-        <td class="num muted">{{.ID}}</td>
-        <td>{{if .User}}{{.User.Name}}{{else}}<span class="muted">tag-only</span>{{end}}</td>
-        <td><code>{{.MaskedKey}}</code></td>
-        <td><div class="tag-list">
+        <td class="title"><code>{{.MaskedKey}}</code> <span class="muted small">#{{.ID}}</span></td>
+        <td data-label="User">{{if .User}}{{.User.Name}}{{else}}<span class="muted">tag-only</span>{{end}}</td>
+        <td data-label="State"><div class="tag-list">
           {{if .IsExpired $.Now}}<span class="badge danger">expired</span>{{else if .Usable $.Now}}<span class="badge ok">usable</span>{{else}}<span class="badge">used</span>{{end}}
           {{if .Ephemeral}}<span class="badge info">ephemeral</span>{{end}}
           {{if .Reusable}}<span class="badge">reusable</span>{{end}}
         </div></td>
-        <td><div class="tag-list">{{range .ACLTags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">—</span>{{end}}</div></td>
-        <td class="small muted">{{ttStr .Expiration "date" $.Now "never"}}</td>
+        <td data-label="Tags"><div class="tag-list">{{range .ACLTags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">—</span>{{end}}</div></td>
+        <td class="small" data-label="Expires">{{if keyExpiresWithinWeek . $.Now}}<span class="badge warn">{{ttStr .Expiration "in" $.Now "never"}}</span>{{else}}<span class="muted">{{ttStr .Expiration "date" $.Now "never"}}</span>{{end}}</td>
         <td class="actions">
           {{if .Usable $.Now}}
           <form class="inline" method="post" action="{{$.BasePath}}/keys/preauth/expire" data-confirm="Expire {{if .User}}{{.User.Name}}'s{{else}}the tag-only{{end}} key {{.MaskedKey}} now? No new device can join with it; devices that joined stay.">
@@ -94,31 +96,30 @@
         </td>
       </tr>
       {{else}}
-      <tr><td colspan="7" class="muted">{{if .HiddenKeys}}No usable pre-auth keys.{{else}}No pre-auth keys.{{end}}</td></tr>
+      <tr class="empty"><td colspan="6" class="muted">{{if .PreAuthFailed}}The pre-auth keys could not be loaded (see above).{{else if .HiddenKeys}}No usable pre-auth keys. <a href="#create">Create one</a> · <a href="{{.BasePath}}/keys?all=1">show {{.HiddenKeys}} used or expired</a>{{else}}No pre-auth keys yet. <a href="#create">Create one</a> for a device to join without signing in.{{end}}</td></tr>
       {{end}}
       </tbody>
     </table>
   </div>
 </section>
 
-<section class="panel">
+<section class="panel" id="api">
   <div class="panel-head">
     <h2>API keys</h2>
     <span class="badge">{{len .APIKeys}}</span>
   </div>
   <p class="small muted">Full access to Headscale for a program (headpit uses one). Not needed to connect a device.</p>
-  <div class="table-wrap">
+  <div class="table-wrap stack">
     <table>
-      <thead><tr><th>ID</th><th>Prefix</th><th>Created</th><th>Last seen</th><th>Expires</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Prefix</th><th>Created</th><th>Last seen</th><th>Expires</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
       {{range .APIKeys}}
       <tr>
-        <td class="num muted">{{.ID}}</td>
-        <td><code>{{.Prefix}}</code></td>
-        <td class="small muted">{{ttStr .CreatedAt "date" $.Now "—"}}</td>
-        <td class="small muted">{{ttStr .LastSeen "ago" $.Now "never"}}</td>
-        <td class="small muted">{{ttStr .Expiration "date" $.Now "never"}}</td>
-        <td>
+        <td class="title"><code>{{.Prefix}}</code>{{if eq .Prefix $.OwnAPIKey}} <span class="badge info">headpit's own</span>{{end}}</td>
+        <td class="small muted" data-label="Created">{{ttStr .CreatedAt "date" $.Now "—"}}</td>
+        <td class="small muted" data-label="Last seen">{{ttStr .LastSeen "ago" $.Now "never"}}</td>
+        <td class="small muted" data-label="Expires">{{ttStr .Expiration "date" $.Now "never"}}</td>
+        <td data-label="Status">
           {{if .IsExpired $.Now}}<span class="badge danger">expired</span>
           {{else if expiresSoon . $.Now}}<span class="badge warn">expires in {{untilStr .Expiration $.Now}}</span>
           {{else}}<span class="badge ok">valid</span>{{end}}
@@ -137,7 +138,7 @@
         </td>
       </tr>
       {{else}}
-      <tr><td colspan="7" class="muted">No API keys.</td></tr>
+      <tr class="empty"><td colspan="6" class="muted">{{if .APIKeysFailed}}The API keys could not be loaded (see above).{{else}}No API keys.{{end}}</td></tr>
       {{end}}
       </tbody>
     </table>

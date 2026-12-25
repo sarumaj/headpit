@@ -191,18 +191,40 @@ if (typeof document !== "undefined") {
       }, 1600);
     });
 
-    // Instant client-side filter on node table.
+    // Instant filter on the nodes list, with its count and a "no match" row; Enter sends the
+    // search to the server (the URL then holds it).
     const searchInput = document.querySelector("[data-node-search]");
     if (searchInput instanceof HTMLInputElement) {
       const rows = Array.from(document.querySelectorAll("tr[data-node-row]"));
+      const countEl = document.querySelector("[data-node-count]");
+      const none = document.querySelector("[data-node-none]");
+      const queryEl = document.querySelector("[data-node-query]");
+      let searchTimer = 0;
       searchInput.addEventListener("input", () => {
         const q = searchInput.value.trim().toLowerCase();
+        let shown = 0;
         for (const row of rows) {
           const hay = (row.getAttribute("data-node-row") || "").toLowerCase();
           row.hidden = q !== "" && !hay.includes(q);
+          if (!row.hidden) shown++;
         }
+        if (countEl) countEl.textContent = String(shown);
+        if (none && rows.length) {
+          none.hidden = shown > 0;
+          if (queryEl) queryEl.textContent = searchInput.value.trim();
+        }
+        window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(() => announce(shown === 1 ? "1 node matches" : `${shown} nodes match`), 600);
       });
     }
+
+    // A link to a folded section (#connect) unfolds it.
+    function openTarget() {
+      const target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+      if (target instanceof HTMLDetailsElement) target.open = true;
+    }
+    window.addEventListener("hashchange", openTarget);
+    openTarget();
 
     const announcer = document.querySelector("[data-live-announce]");
     function announce(text) {

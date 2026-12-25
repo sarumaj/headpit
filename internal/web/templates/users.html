@@ -11,24 +11,23 @@
 {{end}}
 
 <section class="panel">
-  <div class="table-wrap">
+  <div class="table-wrap stack">
     <table>
-      <thead><tr><th>ID</th><th>Name</th><th>Display / Email</th><th>Nodes</th><th>Created</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Name</th><th>Display / email</th><th>Nodes</th><th>Created</th><th><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
       {{range .Users}}
       <tr>
-        <td class="num muted">{{.ID}}</td>
-        <td><strong>{{.Name}}</strong>{{if .Provider}} <span class="badge">{{.Provider}}</span>{{end}}</td>
-        <td>
+        <td class="title"><strong>{{.Name}}</strong>{{if .Provider}} <span class="badge">{{.Provider}}</span>{{end}} <span class="muted small">#{{.ID}}</span></td>
+        <td data-label="Display / email">
           {{if .DisplayName}}{{.DisplayName}}{{end}}
           {{if .Email}}<div class="small muted">{{.Email}}</div>{{end}}
           {{if and (not .DisplayName) (not .Email)}}<span class="muted">—</span>{{end}}
         </td>
-        <td class="num">{{.NodeCount}}</td>
-        <td class="muted small">{{ttStr .CreatedAt "date" $.Now "—"}}</td>
+        <td class="num" data-label="Nodes">{{if .NodeCount}}<a href="{{$.BasePath}}/nodes?q={{.Name}}">{{.NodeCount}} {{if eq .NodeCount 1}}node{{else}}nodes{{end}}</a>{{else}}<span class="muted">none</span>{{end}}</td>
+        <td class="muted small" data-label="Created">{{ttStr .CreatedAt "date" $.Now "—"}}</td>
         <td class="actions">
           <details>
-            <summary class="small">Rename</summary>
+            <summary class="small" aria-label="Rename {{.Name}}">Rename</summary>
             <form class="form-row" method="post" action="{{$.BasePath}}/users/{{.ID}}/rename">
               <label class="field">New name
                 <input type="text" name="name" value="{{.Name}}" required>
@@ -42,14 +41,14 @@
         </td>
       </tr>
       {{else}}
-      <tr><td colspan="6" class="muted">No users found.</td></tr>
+      <tr class="empty"><td colspan="5" class="muted">{{if .UsersFailed}}The users could not be loaded (see above).{{else}}No users yet. <a href="#create-user">Create one</a> to register personal devices, or let your sign-in provider create them.{{end}}</td></tr>
       {{end}}
       </tbody>
     </table>
   </div>
 </section>
 
-<section class="panel">
+<section class="panel" id="create-user">
   <h2>Create user</h2>
   <form class="form-row" method="post" action="{{.BasePath}}/users/create">
     <label class="field">Username
