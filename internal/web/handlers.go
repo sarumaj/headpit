@@ -4,7 +4,6 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -81,29 +80,6 @@ func nodeUserMap(nodes []headscale.Node) map[string]string {
 	return m
 }
 
-func (s *Server) enrichPending(reqs []pending.Request, nodes []headscale.Node) []PendingRow {
-	names := s.nodeNameMap(nodes)
-	users := nodeUserMap(nodes)
-	rows := make([]PendingRow, 0, len(reqs))
-	for _, req := range reqs {
-		src := names[req.SrcNode]
-		if src == "" {
-			src = "node " + req.SrcNode
-		}
-		dst := names[req.DstNode]
-		if dst == "" {
-			dst = "node " + req.DstNode
-		}
-		rows = append(rows, PendingRow{
-			Request:  req,
-			SrcLabel: src,
-			SrcUser:  users[req.SrcNode],
-			DstLabel: dst,
-		})
-	}
-	return rows
-}
-
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != s.cfg.BasePath+"/" && r.URL.Path != "/" {
 		http.NotFound(w, r)
@@ -121,8 +97,8 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		apiErr = uErr.Error()
 	}
 	sortNodes(nodes)
-	pend := s.pending.List(now)
 	gr := s.grants.List(now)
+	panel, pend := s.pendingPanel("overview", "", nodes, gr, now)
 
 	online, servers, ephemeral, pendingRoutes := 0, 0, 0, 0
 	var offlineNodes []headscale.Node
@@ -143,8 +119,21 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		pendingRoutes += headscale.CountRoutes(n.PendingRoutes())
 	}
 
+	base := s.baseView(r, "Overview", "overview", pend, gr)
+	keyUser := ""
+	for _, u := range users {
+		if u.Name == base.Person {
+			keyUser = u.ID
+		}
+	}
+	if base.Flash != nil && base.Flash.Form != nil {
+		if v, ok := base.Flash.Form["user"]; ok {
+			keyUser = v
+		}
+	}
 	view := OverviewView{
-		BaseView:       s.baseView(r, "Overview", "overview", pend, gr),
+		KeyUser:        keyUser,
+		BaseView:       base,
 		APIError:       apiErr,
 		NodesTotal:     len(nodes),
 		NodesOnline:    online,
@@ -153,7 +142,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		EphemeralTotal: ephemeral,
 		UsersTotal:     len(users),
 		PendingRoutes:  pendingRoutes,
-		Pending:        s.enrichPending(pend, nodes),
+		PendingPanel:   panel,
 		Grants:         gr,
 		GrantSettings:  s.grants.Settings(),
 		Users:          users,
@@ -162,130 +151,6 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		Now:            now,
 	}
 	s.render(w, "overview.html", view)
-}
-
-func (s *Server) handleSSH(w http.ResponseWriter, r *http.Request) {
-	s.renderSSHPage(w, r, "")
-}
-
-func (s *Server) handleApproveView(w http.ResponseWriter, r *http.Request) {
-	only := strings.TrimSpace(r.PathValue("id"))
-	if only == "" {
-		only = strings.TrimSpace(r.URL.Query().Get("id"))
-	}
-	s.renderSSHPage(w, r, only)
-}
-
-func (s *Server) renderSSHPage(w http.ResponseWriter, r *http.Request, focusID string) {
-	ctx := r.Context()
-	now := s.now()
-	nodes, err := s.hs.ListNodes(ctx, "")
-	var apiErr string
-	if err != nil {
-		apiErr = err.Error()
-	}
-	allPend := s.pending.List(now)
-	gr := s.grants.List(now)
-
-	filtered := allPend
-	focusMatched := false
-	if focusID != "" {
-		filtered = nil
-		for _, p := range allPend {
-			if p.ID == focusID {
-				filtered = append(filtered, p)
-				focusMatched = true
-			}
-		}
-	}
-
-	view := SSHView{
-		BaseView:      s.baseView(r, "SSH & Root", "ssh", allPend, gr),
-		APIError:      apiErr,
-		Pending:       s.enrichPending(filtered, nodes),
-		FocusID:       focusID,
-		FocusValid:    focusID != "" && pending.AuthIDPattern.MatchString(focusID),
-		FocusMatched:  focusMatched,
-		Grants:        gr,
-		GrantSettings: s.grants.Settings(),
-		Recent:        s.pending.Recent(),
-		Now:           now,
-	}
-	s.render(w, "ssh.html", view)
-}
-
-func (s *Server) handleSSHApprove(w http.ResponseWriter, r *http.Request) {
-	s.handleSSHDecision(w, r, true)
-}
-
-func (s *Server) handleSSHReject(w http.ResponseWriter, r *http.Request) {
-	s.handleSSHDecision(w, r, false)
-}
-
-func (s *Server) handleSSHDecision(w http.ResponseWriter, r *http.Request, approve bool) {
-	person := s.person(r)
-	authID := strings.TrimSpace(r.FormValue("id"))
-	redirect := r.FormValue("redirect")
-	if redirect == "" {
-		redirect = s.cfg.BasePath + "/ssh"
-	}
-	if !pending.AuthIDPattern.MatchString(authID) {
-		s.redirectWithFlash(w, r, redirect, "danger", "That is not a valid auth ID (expected hskey-authreq-…).")
-		return
-	}
-
-	// Capture source/destination labels from current pending list for the decision log.
-	now := s.now()
-	var srcLabel, dstLabel, sshUser string
-	if nodes, err := s.hs.ListNodes(r.Context(), ""); err == nil {
-		names := s.nodeNameMap(nodes)
-		for _, req := range s.pending.List(now) {
-			if req.ID == authID {
-				srcLabel = names[req.SrcNode]
-				dstLabel = names[req.DstNode]
-				sshUser = req.User
-				break
-			}
-		}
-	}
-
-	var err error
-	if approve {
-		err = s.hs.AuthApprove(r.Context(), authID)
-	} else {
-		err = s.hs.AuthReject(r.Context(), authID)
-	}
-	if err != nil {
-		var apiErr *headscale.APIError
-		if errors.As(err, &apiErr) {
-			s.redirectWithFlash(
-				w, r, redirect, "warn",
-				fmt.Sprintf("Headscale refused it (%d): it may already be decided or the client stopped waiting.", apiErr.StatusCode),
-			)
-			return
-		}
-		s.redirectWithFlash(w, r, redirect, "danger", "Could not contact Headscale: "+err.Error())
-		return
-	}
-	action := "refused"
-	msg := "Refused: nothing runs on the server."
-	if approve {
-		action = "approved"
-		msg = "Approved: the SSH session is allowed to run."
-	}
-	if err := s.pending.Record(pending.Decision{
-		ID:       authID,
-		Action:   action,
-		By:       person,
-		At:       now,
-		SrcLabel: srcLabel,
-		DstLabel: dstLabel,
-		User:     sshUser,
-	}); err != nil {
-		s.logger.Warn("keep ssh decision", "err", err)
-	}
-	s.logger.Info("ssh decision", "person", person, "action", action, "auth_id", authID, "dst", dstLabel, "user", sshUser)
-	s.redirectWithFlash(w, r, redirect, "ok", msg)
 }
 
 func (s *Server) handleGrantCreate(w http.ResponseWriter, r *http.Request) {
@@ -298,15 +163,16 @@ func (s *Server) handleGrantCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	g, err := s.grants.Grant(host, minutes, person, s.now())
 	if err != nil {
-		s.redirectWithFlash(w, r, redirect, "danger", err.Error())
+		s.redirectWithFlash(w, r, redirect, "danger", "Not granted: "+err.Error()+".")
 		return
 	}
 	s.logger.Info("root granted", "person", person, "host", g.Host, "minutes", minutes, "until", g.Until.Format(time.RFC3339))
-	s.redirectWithFlash(
-		w, r, redirect, "ok",
-		fmt.Sprintf("Root granted on %s for %d minutes (until %s); each session still waits for approval.",
-			g.Host, minutes, g.Until.Local().Format("15:04")),
-	)
+	s.redirectFlash(w, r, redirect, Flash{
+		Kind:   "ok",
+		Text:   fmt.Sprintf("Root granted on %s for %d minutes.", g.Host, minutes),
+		Until:  g.Until,
+		Detail: "It ends by itself; revoke it below when the work is done.",
+	})
 }
 
 func (s *Server) handleGrantRevoke(w http.ResponseWriter, r *http.Request) {
@@ -317,7 +183,7 @@ func (s *Server) handleGrantRevoke(w http.ResponseWriter, r *http.Request) {
 		redirect = s.cfg.BasePath + "/ssh"
 	}
 	if err := s.grants.Revoke(host); err != nil {
-		s.redirectWithFlash(w, r, redirect, "danger", err.Error())
+		s.redirectWithFlash(w, r, redirect, "danger", "Not revoked: "+err.Error()+".")
 		return
 	}
 	s.logger.Info("root revoked", "person", person, "host", host)
@@ -369,7 +235,7 @@ func (s *Server) handleNodeDetail(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes", "danger", problem("Could not open the node", err))
 		return
 	}
 	// Union of available, approved, and subnet routes so every route is controllable.
@@ -439,7 +305,7 @@ func (s *Server) handleNodeRegister(w http.ResponseWriter, r *http.Request) {
 		node, err = s.hs.RegisterNode(r.Context(), user, key)
 	}
 	if err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes", "danger", problem("Not registered", err))
 		return
 	}
 	s.logger.Info("node registered", "person", person, "user", user, "node_id", node.ID, "name", node.DisplayName())
@@ -455,11 +321,12 @@ func (s *Server) handleNodeRename(w http.ResponseWriter, r *http.Request) {
 	}
 	node, err := s.hs.RenameNode(r.Context(), id, newName)
 	if err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", problem("Not renamed", err))
 		return
 	}
 	s.logger.Info("node renamed", "person", s.person(r), "node_id", id, "new_name", node.DisplayName())
-	s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "ok", fmt.Sprintf("Renamed node to %s.", node.DisplayName()))
+	s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "ok",
+		fmt.Sprintf("Renamed node %s to %s: other devices reach it under the new name now.", id, node.DisplayName()))
 }
 
 func (s *Server) handleNodeTags(w http.ResponseWriter, r *http.Request) {
@@ -475,7 +342,7 @@ func (s *Server) handleNodeTags(w http.ResponseWriter, r *http.Request) {
 	}
 	node, err := s.hs.GetNode(r.Context(), id)
 	if err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", problem("Tags not saved", err))
 		return
 	}
 	if sameSet(node.Tags, tags) {
@@ -489,11 +356,12 @@ func (s *Server) handleNodeTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.hs.SetNodeTags(r.Context(), id, tags); err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", problem("Tags not saved", err))
 		return
 	}
 	s.logger.Info("node tags updated", "person", s.person(r), "node_id", id, "tags", tags)
-	s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "ok", "Updated node tags.")
+	s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "ok",
+		fmt.Sprintf("Tags of %s: %s.", node.DisplayName(), strings.Join(tags, ", ")))
 }
 
 func (s *Server) handleNodeRoutes(w http.ResponseWriter, r *http.Request) {
@@ -507,13 +375,17 @@ func (s *Server) handleNodeRoutes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cleaned := approvedRoutes(r.Form["routes"])
+	before, err := s.hs.GetNode(r.Context(), id)
+	if err != nil {
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", problem("Routes not saved", err))
+		return
+	}
 	if _, err := s.hs.SetApprovedRoutes(r.Context(), id, cleaned); err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", problem("Routes not saved", err))
 		return
 	}
 	s.logger.Info("node routes updated", "person", s.person(r), "node_id", id, "routes", cleaned)
-	s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "ok",
-		fmt.Sprintf("Approved %d route(s).", headscale.CountRoutes(cleaned)))
+	s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "ok", routesMessage(before, cleaned))
 }
 
 func (s *Server) handleNodeExpire(w http.ResponseWriter, r *http.Request) {
@@ -522,24 +394,39 @@ func (s *Server) handleNodeExpire(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	target := s.cfg.BasePath + "/nodes/" + id
+	node, err := s.hs.GetNode(r.Context(), id)
+	if err != nil {
+		s.redirectWithFlash(w, r, target, "danger", problem("Expiry not changed", err))
+		return
+	}
+	name := node.DisplayName()
 	mode := r.FormValue("mode")
-	var (
-		err error
-		msg string
-	)
+	f := Flash{Kind: "ok"}
 	if mode == "disable" {
 		_, err = s.hs.ExpireNode(r.Context(), id, nil, true)
-		msg = "Disabled node key expiry."
+		f.Text = fmt.Sprintf("Key expiry of %s disabled: it stays signed in until you expire it.", name)
+		if node.IsExpired(s.now()) {
+			f.Text = fmt.Sprintf("%s is back: its expired key works again and never expires.", name)
+		}
 	} else {
+		// A server or a device that never expires is cut off by this until someone at it signs
+		// in again: its name, typed, confirms that this is meant.
+		if (node.IsTagged() || !node.HasExpiry()) && strings.TrimSpace(r.FormValue("confirm")) != name {
+			s.redirectWithFlash(w, r, target, "danger",
+				fmt.Sprintf("Not expired: type the node's name (%s) to confirm.", name))
+			return
+		}
 		_, err = s.hs.ExpireNode(r.Context(), id, nil, false)
-		msg = "Expired node immediately."
+		f.Text = fmt.Sprintf("Expired %s: it is disconnected until it signs in again.", name)
+		f.Detail = "To undo, disable its expiry here: that brings it back without signing in."
 	}
 	if err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", err.Error())
+		s.redirectWithFlash(w, r, target, "danger", problem("Expiry not changed", err))
 		return
 	}
 	s.logger.Info("node expiry updated", "person", s.person(r), "node_id", id, "mode", mode)
-	s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "ok", msg)
+	s.redirectFlash(w, r, target, f)
 }
 
 func (s *Server) handleNodeDelete(w http.ResponseWriter, r *http.Request) {
@@ -548,18 +435,31 @@ func (s *Server) handleNodeDelete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// The name for the message; the node is removed by its number either way.
+	label := "node " + id
+	if node, err := s.hs.GetNode(r.Context(), id); err == nil {
+		label = node.DisplayName()
+		if node.User != nil && !node.IsTagged() {
+			label += " (" + node.User.Name + ")"
+		}
+	}
 	if err := s.hs.DeleteNode(r.Context(), id); err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes/"+id, "danger", problem("Not removed", err))
 		return
 	}
 	s.logger.Info("node deleted", "person", s.person(r), "node_id", id)
-	s.redirectWithFlash(w, r, s.cfg.BasePath+"/nodes", "ok", fmt.Sprintf("Removed node %s from the mesh.", id))
+	s.redirectFlash(w, r, s.cfg.BasePath+"/nodes", Flash{
+		Kind:   "ok",
+		Text:   "Removed " + label + " from the mesh.",
+		Detail: "To bring it back, it joins again: with a new pre-auth key or by signing in.",
+		Links:  []FlashLink{{Href: s.cfg.BasePath + "/keys#create", Text: "Create a pre-auth key"}},
+	})
 }
 
 func (s *Server) handleBackfillIPs(w http.ResponseWriter, r *http.Request) {
 	changes, err := s.hs.BackfillNodeIPs(r.Context())
 	if err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/settings", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/settings", "danger", problem("Backfill failed", err))
 		return
 	}
 	s.logger.Info("node IPs backfilled", "person", s.person(r), "changes", len(changes))
@@ -615,7 +515,7 @@ func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := s.hs.CreateUser(r.Context(), req)
 	if err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/users", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/users", "danger", problem("User not created", err))
 		return
 	}
 	s.logger.Info("user created", "person", s.person(r), "user_id", user.ID, "name", user.Name)
@@ -631,7 +531,7 @@ func (s *Server) handleUserRename(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := s.hs.RenameUser(r.Context(), id, newName)
 	if err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/users", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/users", "danger", problem("User not renamed", err))
 		return
 	}
 	s.logger.Info("user renamed", "person", s.person(r), "user_id", id, "name", user.Name)
@@ -644,12 +544,20 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	label := "user " + id
+	if users, err := s.hs.ListUsers(r.Context()); err == nil {
+		for _, u := range users {
+			if u.ID == id {
+				label = u.Name
+			}
+		}
+	}
 	if err := s.hs.DeleteUser(r.Context(), id); err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/users", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/users", "danger", problem("Did not delete "+label, err))
 		return
 	}
 	s.logger.Info("user deleted", "person", s.person(r), "user_id", id)
-	s.redirectWithFlash(w, r, s.cfg.BasePath+"/users", "ok", fmt.Sprintf("Deleted user %s.", id))
+	s.redirectWithFlash(w, r, s.cfg.BasePath+"/users", "ok", "Deleted user "+label+".")
 }
 
 func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request) {
@@ -684,18 +592,32 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	base := s.baseView(r, "Keys", "keys", s.pending.List(now), s.grants.List(now))
+	form := keyFormFor(r.URL.Query().Get("preset"), base.Person, users)
+	apiExpires := "90d"
+	if base.Flash != nil && base.Flash.Form != nil {
+		form = form.overlay(base.Flash.Form)
+		if v, ok := base.Flash.Form["api_expires_in"]; ok {
+			apiExpires = v
+		}
+	}
 	view := KeysView{
-		BaseView:    s.baseView(r, "Keys", "keys", s.pending.List(now), s.grants.List(now)),
-		APIError:    apiErr,
-		Users:       users,
-		PreAuthKeys: shown,
-		HiddenKeys:  len(preAuth) - len(shown),
-		ShowAll:     showAll,
-		APIKeys:     apiKeys,
-		Now:         now,
+		Form:         form,
+		APIExpiresIn: apiExpires,
+		BaseView:     base,
+		APIError:     apiErr,
+		Users:        users,
+		PreAuthKeys:  shown,
+		HiddenKeys:   len(preAuth) - len(shown),
+		ShowAll:      showAll,
+		APIKeys:      apiKeys,
+		Now:          now,
 	}
 	s.render(w, "keys.html", view)
 }
+
+// keyFormFields are the pre-auth key form's fields that come back after an error.
+var keyFormFields = []string{"user", "expires_in", "expires_custom", "acl_tags", "ephemeral", "reusable"}
 
 func (s *Server) handlePreAuthCreate(w http.ResponseWriter, r *http.Request) {
 	person := s.person(r)
@@ -703,49 +625,88 @@ func (s *Server) handlePreAuthCreate(w http.ResponseWriter, r *http.Request) {
 	if redirect == "" {
 		redirect = s.cfg.BasePath + "/keys"
 	}
-	userID := strings.TrimSpace(r.FormValue("user"))
+	form := make(map[string]string, len(keyFormFields))
+	for _, k := range keyFormFields {
+		form[k] = strings.TrimSpace(r.FormValue(k))
+	}
+	fail := func(text string) {
+		s.redirectFlash(w, r, redirect, Flash{Kind: "danger", Text: "No key created: " + text, Form: form})
+	}
+	userID := form["user"]
 	if userID != "" && !digitsOnly.MatchString(userID) {
-		s.redirectWithFlash(w, r, redirect, "danger", "Select a valid user.")
+		fail("choose a user from the list.")
 		return
 	}
-	dur, err := parseExpiryDuration(r.FormValue("expires_in"), time.Hour)
+	rawExpiry := form["expires_in"]
+	if rawExpiry == "custom" {
+		rawExpiry = form["expires_custom"]
+		if rawExpiry == "" {
+			// Not the default lifetime in silence: a custom one was meant.
+			fail("enter the custom lifetime (such as 3d or 2w).")
+			return
+		}
+	}
+	dur, err := parseExpiryDuration(rawExpiry, 24*time.Hour)
 	if err != nil {
-		s.redirectWithFlash(w, r, redirect, "danger", err.Error())
+		fail(err.Error())
 		return
 	}
-	tags, err := parseTags(r.FormValue("acl_tags"))
+	tags, err := parseTags(form["acl_tags"])
 	if err != nil {
-		s.redirectWithFlash(w, r, redirect, "danger", err.Error())
+		fail(err.Error())
 		return
 	}
 	if userID == "" && len(tags) == 0 {
-		s.redirectWithFlash(w, r, redirect, "danger", "Choose a user or provide at least one ACL tag.")
+		fail("choose a user, or give a tag for a device without one (tag:server).")
 		return
 	}
+	on := func(v string) bool { return v == "1" || v == "on" }
+	expires := s.now().Add(dur)
 	req := headscale.CreatePreAuthKeyRequest{
 		User:       userID,
-		Reusable:   r.FormValue("reusable") == "1" || r.FormValue("reusable") == "on",
-		Ephemeral:  r.FormValue("ephemeral") == "1" || r.FormValue("ephemeral") == "on",
-		Expiration: s.now().Add(dur).UTC().Format(time.RFC3339),
+		Reusable:   on(form["reusable"]),
+		Ephemeral:  on(form["ephemeral"]),
+		Expiration: expires.UTC().Format(time.RFC3339),
 		ACLTags:    tags,
 	}
 	created, err := s.hs.CreatePreAuthKey(r.Context(), req)
 	if err != nil {
-		s.redirectWithFlash(w, r, redirect, "danger", err.Error())
+		fail(problem("Headscale", err))
 		return
 	}
 	s.logger.Info("preauth key created", "person", person, "key_id", created.ID, "user", userID, "ephemeral", req.Ephemeral, "reusable", req.Reusable)
-	hint := "Shown once. On the device, run this command to join; the key works until it expires"
+
+	owner := strings.Join(tags, ", ")
+	if created.User != nil && created.User.Name != "" {
+		owner = created.User.Name
+	} else if userID != "" {
+		owner = "user " + userID
+	}
+	kind := "one-time key (one device)"
 	if req.Reusable {
-		hint += ", for any number of devices."
-	} else {
-		hint += ", for one device."
+		kind = "reusable key (any number of devices)"
+	}
+	detail := "Not ephemeral: a device that joins stays until you remove it."
+	if req.Ephemeral {
+		detail = "Ephemeral: a device that joins is removed soon after it goes offline."
 	}
 	login := s.loginServer()
 	if login == "" {
 		login = "<server URL>"
 	}
-	id := s.setFlash(person, "ok", "Created pre-auth key.", created.Key, hint)
+	id := s.storeFlash(person, Flash{
+		Kind:   "ok",
+		Text:   fmt.Sprintf("Created a %s for %s, valid for %s.", kind, owner, humanDuration(dur)),
+		Detail: detail,
+		Until:  expires,
+		Secret: created.Key,
+		SecretHint: "On a computer, run the command below. On a phone or tablet, set " + login +
+			" as the server in the Tailscale app (see Connect a device), then sign in with this key where the app offers it, or sign in and register the device under Nodes.",
+		ShareText: "Tailscale server: " + login + "\nAuth key (" + kind + ", until " +
+			expires.UTC().Format("2006-01-02 15:04 MST") + "): " + created.Key,
+		// The same user stays chosen for the next key.
+		Form: map[string]string{"user": userID},
+	})
 	s.setFlashCommand(id, "tailscale up --login-server "+login+" --auth-key "+created.Key)
 	s.redirectToFlash(w, r, redirect, id)
 }
@@ -757,7 +718,7 @@ func (s *Server) handlePreAuthExpire(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.hs.ExpirePreAuthKey(r.Context(), id); err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/keys", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/keys", "danger", problem("Key not expired", err))
 		return
 	}
 	s.logger.Info("preauth key expired", "person", s.person(r), "key_id", id)
@@ -771,7 +732,7 @@ func (s *Server) handlePreAuthDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.hs.DeletePreAuthKey(r.Context(), id); err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/keys", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/keys", "danger", problem("Key not deleted", err))
 		return
 	}
 	s.logger.Info("preauth key deleted", "person", s.person(r), "key_id", id)
@@ -781,12 +742,16 @@ func (s *Server) handlePreAuthDelete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAPIKeyCreate(w http.ResponseWriter, r *http.Request) {
 	dur, err := parseExpiryDuration(r.FormValue("expires_in"), 90*24*time.Hour)
 	if err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/keys", "danger", err.Error())
+		s.redirectFlash(w, r, s.cfg.BasePath+"/keys", Flash{
+			Kind: "danger",
+			Text: "No API key created: " + err.Error(),
+			Form: map[string]string{"api_expires_in": r.FormValue("expires_in")},
+		})
 		return
 	}
 	secret, err := s.hs.CreateAPIKey(r.Context(), s.now().Add(dur))
 	if err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/keys", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/keys", "danger", problem("No API key created", err))
 		return
 	}
 	s.logger.Info("api key created", "person", s.person(r), "duration", dur.String())
@@ -805,7 +770,7 @@ func (s *Server) handleAPIKeyExpire(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.hs.ExpireAPIKey(r.Context(), prefix); err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/keys", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/keys", "danger", problem("API key not expired", err))
 		return
 	}
 	s.logger.Info("api key expired", "person", s.person(r), "prefix", prefix)
@@ -819,7 +784,7 @@ func (s *Server) handleAPIKeyDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.hs.DeleteAPIKey(r.Context(), prefix); err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/keys", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/keys", "danger", problem("API key not deleted", err))
 		return
 	}
 	s.logger.Info("api key deleted", "person", s.person(r), "prefix", prefix)
@@ -885,7 +850,7 @@ func (s *Server) handlePolicySave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.hs.SetPolicy(r.Context(), text); err != nil {
-		s.redirectWithFlash(w, r, s.cfg.BasePath+"/policy", "danger", err.Error())
+		s.redirectWithFlash(w, r, s.cfg.BasePath+"/policy", "danger", problem("Policy not saved", err))
 		return
 	}
 	s.logger.Info("policy updated", "person", s.person(r), "bytes", len(text))
@@ -937,32 +902,6 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		Now:          now,
 	}
 	s.render(w, "settings.html", view)
-}
-
-func (s *Server) handleLiveJSON(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	now := s.now()
-	pend := s.pending.List(now)
-	gr := s.grants.List(now)
-	nodes, _ := s.hs.ListNodes(ctx, "")
-	online := 0
-	for _, n := range nodes {
-		if n.Online {
-			online++
-		}
-	}
-	ids := make([]string, len(pend))
-	for i, p := range pend {
-		ids[i] = p.ID
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"pending_count": len(pend),
-		"pending_ids":   strings.Join(ids, ","),
-		"grants_count":  len(gr),
-		"nodes_total":   len(nodes),
-		"nodes_online":  online,
-	})
 }
 
 func sortNodes(nodes []headscale.Node) {
@@ -1092,21 +1031,128 @@ func parseTags(raw string) ([]string, error) {
 	return out, nil
 }
 
+// maxKeyLifetime is the longest lifetime a key may get.
+const maxKeyLifetime = 10 * 365 * 24 * time.Hour
+
+// durationWords matches a duration in words: "30m", "12 hours", "7d", "2 weeks".
+var durationWords = regexp.MustCompile(`^(\d+)\s*(m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?)$`)
+
+// parseExpiryDuration reads a key's lifetime: a number with a unit (m, h, d, w, also spelled
+// out: "3 days") or a Go duration (1h30m), from a minute to ten years; empty gives fallback.
 func parseExpiryDuration(raw string, fallback time.Duration) (time.Duration, error) {
-	raw = strings.TrimSpace(raw)
+	raw = strings.ToLower(strings.TrimSpace(raw))
 	if raw == "" {
 		return fallback, nil
 	}
-	if strings.HasSuffix(raw, "d") {
-		days, err := strconv.Atoi(strings.TrimSuffix(raw, "d"))
-		if err != nil || days < 1 || days > 3650 {
-			return 0, fmt.Errorf("invalid duration %q", raw)
+	bad := fmt.Errorf("%q is no lifetime headpit understands: enter one such as 1h, 24h, 7d or 2w (from 1 minute to 10 years)", raw)
+	var d time.Duration
+	if m := durationWords.FindStringSubmatch(raw); m != nil {
+		unit := map[byte]time.Duration{'m': time.Minute, 'h': time.Hour, 'd': 24 * time.Hour, 'w': 7 * 24 * time.Hour}[m[2][0]]
+		// Checked before multiplying: a huge count would overflow into a short duration.
+		n, err := strconv.Atoi(m[1])
+		if err != nil || n > int(maxKeyLifetime/unit) {
+			return 0, bad
 		}
-		return time.Duration(days) * 24 * time.Hour, nil
+		d = time.Duration(n) * unit
+	} else {
+		var err error
+		if d, err = time.ParseDuration(raw); err != nil {
+			return 0, bad
+		}
 	}
-	d, err := time.ParseDuration(raw)
-	if err != nil || d < time.Minute || d > 10*365*24*time.Hour {
-		return 0, fmt.Errorf("invalid duration %q (examples: 1h, 24h, 30d, 365d)", raw)
+	if d < time.Minute || d > maxKeyLifetime {
+		return 0, bad
 	}
 	return d, nil
+}
+
+// problem turns a failed Headscale call into a sentence: what did not happen, and why as far
+// as Headscale said.
+func problem(what string, err error) string {
+	var apiErr *headscale.APIError
+	switch {
+	case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound:
+		return what + ": Headscale does not know it (removed meanwhile?)."
+	case errors.As(err, &apiErr) && apiErr.Message != "":
+		return what + ": Headscale refused: " + apiErr.Message
+	case errors.As(err, &apiErr):
+		return fmt.Sprintf("%s: Headscale refused (%d).", what, apiErr.StatusCode)
+	}
+	return what + ": could not reach Headscale (" + err.Error() + "). Check that it runs, then try again."
+}
+
+// routesMessage says what saving the routes changed: the subnets approved and withdrawn and
+// whether the device is an exit node.
+func routesMessage(before headscale.Node, after []string) string {
+	wasExit := slices.Contains(before.ApprovedRoutes, headscale.ExitRouteV4)
+	isExit := slices.Contains(after, headscale.ExitRouteV4)
+	var added, removed []string
+	for _, rt := range after {
+		if !headscale.IsExitRoute(rt) && !slices.Contains(before.ApprovedRoutes, rt) {
+			added = append(added, rt)
+		}
+	}
+	for _, rt := range before.ApprovedRoutes {
+		if !headscale.IsExitRoute(rt) && !slices.Contains(after, rt) {
+			removed = append(removed, rt)
+		}
+	}
+	var parts []string
+	if len(added) > 0 {
+		parts = append(parts, "approved "+strings.Join(added, ", "))
+	}
+	if len(removed) > 0 {
+		parts = append(parts, "withdrawn "+strings.Join(removed, ", "))
+	}
+	switch {
+	case isExit && !wasExit:
+		parts = append(parts, "exit node: enabled")
+	case !isExit && wasExit:
+		parts = append(parts, "exit node: disabled")
+	}
+	if len(parts) == 0 {
+		return fmt.Sprintf("Routes on %s unchanged (%d approved).", before.DisplayName(), headscale.CountRoutes(after))
+	}
+	return fmt.Sprintf("Routes on %s: %s.", before.DisplayName(), strings.Join(parts, "; "))
+}
+
+// keyFormFor returns the pre-auth key form for a preset: "server" (tag-only, reusable, 7 days),
+// "temporary" (ephemeral, 1 hour), else a family device's (one-time, a day, for the person).
+func keyFormFor(preset, person string, users []headscale.User) KeyForm {
+	var me string
+	for _, u := range users {
+		if u.Name == person {
+			me = u.ID
+		}
+	}
+	switch preset {
+	case "server":
+		return KeyForm{Preset: preset, ExpiresIn: "7d", Tags: "tag:server", Reusable: true}
+	case "temporary":
+		return KeyForm{Preset: preset, User: me, ExpiresIn: "1h", Ephemeral: true}
+	}
+	return KeyForm{Preset: "family", User: me, ExpiresIn: "24h"}
+}
+
+// overlay fills the form with submitted values (from a flash): all of them after an error,
+// only the user after a key was made.
+func (f KeyForm) overlay(v map[string]string) KeyForm {
+	if user, ok := v["user"]; ok {
+		f.User = user
+	}
+	if _, ok := v["expires_in"]; !ok {
+		return f
+	}
+	f.Preset = ""
+	f.ExpiresIn, f.Custom, f.Tags = v["expires_in"], v["expires_custom"], v["acl_tags"]
+	if !slices.ContainsFunc(keyExpiryChoices, func(c struct{ Value, Label string }) bool { return c.Value == f.ExpiresIn }) {
+		// A lifetime the list does not offer (an old form's, the overview's) is a custom one.
+		if f.ExpiresIn != "custom" {
+			f.Custom = f.ExpiresIn
+		}
+		f.ExpiresIn = "custom"
+	}
+	f.Ephemeral = v["ephemeral"] == "1" || v["ephemeral"] == "on"
+	f.Reusable = v["reusable"] == "1" || v["reusable"] == "on"
+	return f
 }

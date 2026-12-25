@@ -14,7 +14,7 @@
   <a class="brand" href="{{.BasePath}}/"><img src="{{.BasePath}}/icon.svg" alt="" width="30" height="30"><span>headpit</span></a>
   <nav class="nav" aria-label="Main">
     <a href="{{.BasePath}}/" {{if eq .Nav "overview"}}aria-current="page"{{end}}>Overview</a>
-    <a href="{{.BasePath}}/ssh" {{if eq .Nav "ssh"}}aria-current="page"{{end}}>SSH &amp; Root <span class="count" data-live-pending {{if not .PendingCount}}hidden{{end}}>{{.PendingCount}}</span></a>
+    <a href="{{.BasePath}}/ssh" {{if eq .Nav "ssh"}}aria-current="page"{{end}}>SSH approvals <span class="count" data-live-pending {{if not .PendingCount}}hidden{{end}}>{{.PendingCount}}</span></a>
     <a href="{{.BasePath}}/nodes" {{if eq .Nav "nodes"}}aria-current="page"{{end}}>Nodes</a>
     <a href="{{.BasePath}}/users" {{if eq .Nav "users"}}aria-current="page"{{end}}>Users</a>
     <a href="{{.BasePath}}/keys" {{if eq .Nav "keys"}}aria-current="page"{{end}}>Keys</a>
@@ -28,24 +28,9 @@
   </div>
 </header>
 <main id="main" class="page">
-{{with .Flash}}
-<div class="notice {{.Kind}}" role="status">
-  <p>{{.Text}}</p>
-  {{if .Secret}}
-  <div class="secret-box">
-    <code>{{.Secret}}</code>
-    <button type="button" class="copy-btn" data-copy="{{.Secret}}">Copy</button>
-  </div>
-  {{if .SecretHint}}<p class="small muted">{{.SecretHint}}</p>{{end}}
-  {{if .Command}}
-  <div class="secret-box">
-    <code>{{.Command}}</code>
-    <button type="button" class="copy-btn" data-copy="{{.Command}}">Copy</button>
-  </div>
-  {{end}}
-  {{end}}
-</div>
-{{end}}
+<p class="notice warn live-status" data-live-status role="status" hidden></p>
+<p class="sr-only" aria-live="polite" data-live-announce></p>
+{{with .Flash}}{{template "flash" .}}{{end}}
 {{end}}
 {{define "connect"}}
 {{$server := or .LoginServer "https://<server URL>"}}

@@ -49,8 +49,26 @@ type Flash struct {
 	SecretHint string
 	// Command is a shell command that uses the secret, shown to copy.
 	Command string
+	// ShareText is the secret with what a phone needs (the server), to send to it.
+	ShareText string
+	// Detail is a second sentence: what happens now, how to undo it.
+	Detail string
+	// Links lead to the next steps (expire the device, revoke the grant).
+	Links []FlashLink
+	// Until is when what the flash names ends (a new key's expiry), shown as a time.
+	Until time.Time
+	// Form holds submitted values (never secrets) for the page to fill its form with again.
+	Form map[string]string
+	// Now is when the page shows it.
+	Now     time.Time
 	Person  string
 	Expires time.Time
+}
+
+// FlashLink is a next step after an action.
+type FlashLink struct {
+	Href string
+	Text string
 }
 
 // Server serves headpit's HTTP routes.
@@ -125,6 +143,7 @@ func (s *Server) compileTemplates() error {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(
 			templateFS,
 			"templates/layout.html",
+			"templates/parts.html",
 			"templates/"+name,
 		)
 		if err != nil {
@@ -196,6 +215,7 @@ func (s *Server) buildMux() {
 
 	mux.Handle("GET "+base+"/settings", s.auth(http.HandlerFunc(s.handleSettings)))
 	mux.Handle("GET "+base+"/api/live", s.auth(http.HandlerFunc(s.handleLiveJSON)))
+	mux.Handle("GET "+base+"/api/pending", s.auth(http.HandlerFunc(s.handlePendingFragment)))
 
 	s.mux = mux
 }
@@ -419,10 +439,17 @@ func (s *Server) validOrigin(r *http.Request) bool {
 }
 
 func (s *Server) setFlash(person, kind, text, secret, secretHint string) string {
+	return s.storeFlash(person, Flash{Kind: kind, Text: text, Secret: secret, SecretHint: secretHint})
+}
+
+// storeFlash keeps f for the person's next page and returns its ID.
+func (s *Server) storeFlash(person string, f Flash) string {
 	var raw [16]byte
 	_, _ = rand.Read(raw[:])
 	id := hex.EncodeToString(raw[:])
 	now := s.now()
+	f.Person = person
+	f.Expires = now.Add(flashTTL)
 
 	s.flashMu.Lock()
 	defer s.flashMu.Unlock()
@@ -431,15 +458,13 @@ func (s *Server) setFlash(person, kind, text, secret, secretHint string) string 
 			delete(s.flashes, k)
 		}
 	}
-	s.flashes[id] = Flash{
-		Kind:       kind,
-		Text:       text,
-		Secret:     secret,
-		SecretHint: secretHint,
-		Person:     person,
-		Expires:    now.Add(flashTTL),
-	}
+	s.flashes[id] = f
 	return id
+}
+
+// redirectFlash redirects to target, which shows f once.
+func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, target string, f Flash) {
+	s.redirectToFlash(w, r, target, s.storeFlash(s.person(r), f))
 }
 
 func (s *Server) takeFlash(r *http.Request, person string) *Flash {
@@ -455,6 +480,7 @@ func (s *Server) takeFlash(r *http.Request, person string) *Flash {
 		return nil
 	}
 	delete(s.flashes, id)
+	f.Now = now
 	return &f
 }
 

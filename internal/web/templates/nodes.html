@@ -64,7 +64,7 @@
           {{if .PendingRoutes}}<span class="badge warn">{{routeCount .PendingRoutes}} pending</span>{{end}}
           {{if and (not .ApprovedRoutes) (not .PendingRoutes)}}<span class="muted small">—</span>{{end}}
         </td>
-        <td class="muted small">{{if .Online}}<span class="badge ok">online</span>{{else}}{{ago .LastSeen $.Now}}{{end}}</td>
+        <td class="muted small">{{if .Online}}<span class="badge ok">online</span>{{else}}{{ttStr .LastSeen "ago" $.Now "never"}}{{end}}</td>
       </tr>
       {{else}}
       <tr><td colspan="6" class="muted">No nodes match this filter.</td></tr>

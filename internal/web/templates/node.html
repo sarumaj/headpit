@@ -13,9 +13,6 @@
   </div>
   <div class="actions">
     <a class="button secondary small" href="{{.BasePath}}/nodes">Back to nodes</a>
-    <form class="inline" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/delete" data-confirm="Remove node {{.Node.DisplayName}} from the mesh? Active sessions will end.">
-      <button class="danger small" type="submit">Delete node</button>
-    </form>
   </div>
 </div>
 
@@ -25,7 +22,7 @@
     <dl class="kv">
       <dt>Status</dt>
       <dd>
-        {{if .Node.Online}}<span class="badge ok">online</span>{{else}}<span class="badge">offline · last seen {{ago .Node.LastSeen .Now}}</span>{{end}}
+        {{if .Node.Online}}<span class="badge ok">online</span>{{else}}<span class="badge">offline · last seen {{ttStr .Node.LastSeen "ago" .Now "never"}}</span>{{end}}
         {{if .Node.IsEphemeral}}<span class="badge info">ephemeral</span>{{end}}
         {{if .Node.IsExpired .Now}}<span class="badge danger">expired</span>{{end}}
       </dd>
@@ -36,9 +33,9 @@
         {{else}}—{{end}}
       </dd>
       <dt>Created</dt>
-      <dd>{{fmtTime .Node.CreatedAt}}</dd>
+      <dd>{{ttStr .Node.CreatedAt "date" .Now "—"}}</dd>
       <dt>Key expiry</dt>
-      <dd>{{if .Node.HasExpiry}}{{fmtTime .Node.Expiry}} ({{untilStr .Node.Expiry .Now}}){{else}}Disabled (never expires){{end}}</dd>
+      <dd>{{if .Node.HasExpiry}}{{ttStr .Node.Expiry "date" .Now "—"}} ({{ttStr .Node.Expiry "left" .Now "—"}}){{else}}Disabled (never expires){{end}}</dd>
       <dt>Register method</dt>
       <dd>{{registerMethod .Node.RegisterMethod}}</dd>
       <dt>Node key</dt>
@@ -68,18 +65,15 @@
       </div>
     </form>
 
+    <h3>Key expiry</h3>
+    <p class="small muted">A device signs in again when its key expires. Disabling expiry keeps it signed in for good (servers); a lost or stolen device with expiry disabled stays in the mesh until you expire or remove it.</p>
     <div class="actions">
-      <p class="small muted">A device signs in again when its key expires. Disable expiry for servers; expire now to make a lost device sign in again.</p>
       {{if .Node.HasExpiry}}
       <form class="inline" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/expire">
         <input type="hidden" name="mode" value="disable">
-        <button class="quiet small" type="submit">Disable expiry</button>
+        <button class="quiet small" type="submit">{{if .Node.IsExpired .Now}}Disable expiry (bring it back){{else}}Disable expiry{{end}}</button>
       </form>
       {{end}}
-      <form class="inline" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/expire" data-confirm="Expire node {{.Node.DisplayName}} now? It will need to re-authenticate.">
-        <input type="hidden" name="mode" value="now">
-        <button class="danger small" type="submit">Expire now</button>
-      </form>
     </div>
   </section>
 </div>
@@ -117,5 +111,35 @@
   {{else}}
   <p class="muted small">This node is not advertising any subnet or exit routes.</p>
   {{end}}
+</section>
+<section class="panel danger-zone" id="danger" aria-labelledby="danger-title">
+  <h2 id="danger-title">Danger zone</h2>
+  {{if not (.Node.IsExpired .Now)}}
+  <div class="form-stack">
+    <h3>Expire now</h3>
+    <p class="small">{{.Node.DisplayName}} is disconnected at once. It stays out until someone at the device signs in again{{if .Node.IsTagged}} (a tagged server: with a new pre-auth key){{end}}, or until you disable its expiry here, which brings it back without signing in.</p>
+    {{if or .Node.IsTagged (not .Node.HasExpiry)}}
+    <form class="form-row" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/expire">
+      <input type="hidden" name="mode" value="now">
+      <label class="field"><span>Type <strong>{{.Node.DisplayName}}</strong> to confirm</span>
+        <input type="text" name="confirm" autocomplete="off" required>
+      </label>
+      <button class="danger" type="submit">Expire {{.Node.DisplayName}} now</button>
+    </form>
+    {{else}}
+    <form class="inline" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/expire" data-confirm="Expire {{.Node.DisplayName}} now? It is disconnected until it signs in again.">
+      <input type="hidden" name="mode" value="now">
+      <button class="danger" type="submit">Expire {{.Node.DisplayName}} now</button>
+    </form>
+    {{end}}
+  </div>
+  {{end}}
+  <div class="form-stack">
+    <h3>Remove from the mesh</h3>
+    <p class="small">Deletes {{.Node.DisplayName}}{{if and .Node.User (not .Node.IsTagged)}} ({{.Node.User.Name}}){{end}} from Headscale: its sessions end and its addresses are freed. This cannot be undone; to come back, the device joins again with a new key or by signing in.</p>
+    <form class="inline" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/delete" data-confirm="Remove {{.Node.DisplayName}}{{if and .Node.User (not .Node.IsTagged)}} ({{.Node.User.Name}}){{end}} from the mesh? It must join again to come back.">
+      <button class="danger" type="submit">Remove {{.Node.DisplayName}}</button>
+    </form>
+  </div>
 </section>
 {{template "foot" .}}

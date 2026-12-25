@@ -16,7 +16,13 @@ first-class support for Tailscale SSH check approvals and temporary root grants.
   active temporary root grants, a one-click 1-hour ephemeral pre-auth key, and active
   temporary/offline device lists.
 - **SSH approvals & root grants (`/ssh`, `/approve/<id>`):**
-  - Parses Headscale's `SSH check pending` log lines and polls live every 3 seconds.
+  - Parses Headscale's `SSH check pending` log lines and polls live every 3 seconds: a new
+    request shows up on an open overview or SSH page in place, without a reload (a key shown
+    once and a half-filled form stay), at once when a phone brings the page back, and an
+    unreadable log or a failed poll is said as such, never shown as an empty queue.
+  - Each request names who asks from which device for which account on which server; a root
+    request is marked, says whether a temporary root grant runs there, and asks before
+    approving. After a decision headpit names it and offers the next steps.
     Headscale has them only in its log (text format), so a filter writes them to
     `ssh.pending_file`, e.g. a service running
     `journalctl -f -o cat -u headscale | grep --line-buffered 'SSH check pending' >> pending.log`.
@@ -25,10 +31,13 @@ first-class support for Tailscale SSH check approvals and temporary root grants.
   - Optional time-bounded root grant files for a policy generator ([below](#root-grants)).
 - **Nodes (`/nodes`, `/nodes/<id>`):** filter by online/offline/servers/ephemeral/pending routes,
   instant search, register devices (`hskey-authreq-...` or `mkey:...`), rename, edit ACL tags,
-  approve subnet and exit routes, expire or disable expiry, and delete nodes.
+  approve subnet and exit routes, expire or disable expiry, and delete nodes. Expiring a server
+  or a device that never expires asks for its name typed; removal sits in a danger zone.
 - **Users (`/users`):** list with node counts, create, rename, and delete users.
 - **Keys (`/keys`):** create, expire, and delete pre-auth keys (ephemeral, reusable, ACL tags) and
-  API keys, showing newly generated secrets exactly once.
+  API keys, showing newly generated secrets exactly once. The form starts as a family device's
+  key (one-time, a day) with presets for a server (tagged, reusable) and a temporary device
+  (ephemeral, an hour), and keeps its values after an error.
 - **Policy (`/policy`):** read-only viewer in `file` mode, live HuJSON editor in `database` mode,
   and policy validation via `/api/v1/policy/check`.
 - **Who is signed in:** the top bar and the footer show the person's display name (the proxy's

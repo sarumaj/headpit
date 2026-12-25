@@ -4,7 +4,7 @@
     <h1>ACL &amp; SSH policy</h1>
     <p class="muted">
       Mode: <strong>{{.Mode}}</strong>
-      {{if .UpdatedAt}} · updated {{fmtTime .UpdatedAt}}{{end}}
+      {{if .UpdatedAt}} · updated {{ttStr .UpdatedAt "date" .Now "—"}}{{end}}
     </p>
   </div>
   <div class="actions">

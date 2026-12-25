@@ -3,6 +3,7 @@
 package pending
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -74,5 +75,34 @@ func TestDecisionsSurviveARestart(t *testing.T) {
 	later := NewTracker("/unused", 15*time.Minute)
 	if err := later.Persist(state, now.Add(25*time.Hour)); err != nil || len(later.Recent()) != 0 {
 		t.Errorf("old decisions kept: %+v, %v", later.Recent(), err)
+	}
+}
+
+func TestListErrTellsAnUnreadableLogFromAnEmptyOne(t *testing.T) {
+	now := time.Date(2026, 12, 6, 20, 30, 0, 0, time.UTC)
+	dir := t.TempDir()
+
+	missing := NewTracker(filepath.Join(dir, "missing.log"), 0)
+	if reqs, err := missing.ListErr(now); err == nil || reqs != nil {
+		t.Errorf("missing log: %v, %v; want an error", reqs, err)
+	}
+	if got := missing.List(now); got != nil {
+		t.Errorf("List of a missing log = %v, want nil", got)
+	}
+	if missing.Window() != 15*time.Minute {
+		t.Errorf("default window = %v", missing.Window())
+	}
+
+	off := NewTracker("", time.Minute)
+	if reqs, err := off.ListErr(now); err != nil || reqs != nil {
+		t.Errorf("unconfigured: %v, %v; want neither", reqs, err)
+	}
+
+	empty := filepath.Join(dir, "empty.log")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if reqs, err := NewTracker(empty, 0).ListErr(now); err != nil || len(reqs) != 0 {
+		t.Errorf("empty log: %v, %v", reqs, err)
 	}
 }

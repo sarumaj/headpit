@@ -25,7 +25,7 @@
           {{if and (not .DisplayName) (not .Email)}}<span class="muted">—</span>{{end}}
         </td>
         <td class="num">{{.NodeCount}}</td>
-        <td class="muted small">{{fmtTime .CreatedAt}}</td>
+        <td class="muted small">{{ttStr .CreatedAt "date" $.Now "—"}}</td>
         <td class="actions">
           <details>
             <summary class="small">Rename</summary>
@@ -36,8 +36,8 @@
               <button class="secondary small" type="submit">Save</button>
             </form>
           </details>
-          <form class="inline" method="post" action="{{$.BasePath}}/users/{{.ID}}/delete" data-confirm="Delete user {{.Name}}? Headscale refuses deletion if the user still owns nodes.">
-            <button class="danger xs" type="submit">Delete</button>
+          <form class="inline" method="post" action="{{$.BasePath}}/users/{{.ID}}/delete" data-confirm="Delete user {{.Name}}?{{if .NodeCount}} {{.Name}} still owns {{.NodeCount}} device(s): Headscale refuses until they are removed.{{end}}">
+            <button class="danger xs" type="submit" aria-label="Delete user {{.Name}}">Delete</button>
           </form>
         </td>
       </tr>
