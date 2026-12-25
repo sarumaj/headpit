@@ -12,6 +12,7 @@
   --accent-soft: rgba(56, 189, 248, 0.14);
   --ok: #34d399;
   --ok-soft: rgba(52, 211, 153, 0.14);
+  --ok-ink: #031910;
   --warn: #f5b942;
   --warn-ink: #241600;
   --warn-soft: rgba(245, 185, 66, 0.15);
@@ -37,6 +38,7 @@
     --accent-soft: rgba(3, 105, 161, 0.1);
     --ok: #15803d;
     --ok-soft: rgba(21, 128, 61, 0.11);
+    --ok-ink: #ffffff;
     --warn: #925600;
     --warn-ink: #ffffff;
     --warn-soft: rgba(180, 110, 0, 0.12);
@@ -48,6 +50,8 @@
 }
 
 * { box-sizing: border-box; }
+/* hidden wins over a component's display (.notice is a grid). */
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
@@ -167,7 +171,8 @@ a.stat:hover { border-color: var(--accent); }
   display: inline-flex; align-items: center; gap: 0.38rem; line-height: 1.25;
 }
 .button:hover, button:hover { filter: brightness(1.08); }
-.button.ok, button.ok { background: var(--ok); color: #031910; }
+.button.ok, button.ok { background: var(--ok); color: var(--ok-ink); }
+button:disabled { cursor: progress; opacity: 0.65; filter: none; }
 .button.secondary, button.secondary { background: var(--surface-2); color: var(--ink); border-color: var(--line); }
 .button.quiet, button.quiet { background: transparent; color: var(--ink); border-color: var(--line); }
 .button.danger, button.danger { background: transparent; color: var(--danger); border-color: var(--danger-soft); }
@@ -289,3 +294,28 @@ details summary { cursor: pointer; font-weight: 600; color: var(--ink); }
 ol.steps { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.65rem; }
 ol.steps li { padding-left: 0.2rem; }
 ol.steps .secret-box { margin: 0.35rem 0; }
+
+/* Pending SSH requests: one card each, the target first, the decision in reach. */
+.requests { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.request {
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 0.85rem 1rem;
+  display: grid; gap: 0.4rem; background: var(--surface-2);
+}
+.request.root { border-color: var(--danger); box-shadow: inset 4px 0 0 var(--danger); }
+.request-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
+.request-target { font-size: 1.08rem; overflow-wrap: anywhere; }
+.request .decision { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.2rem; }
+.request .decision button { min-height: 44px; padding: 0.5rem 1.3rem; }
+.request details .kv { margin-top: 0.4rem; }
+.pending-slot:not(:has(*)) { display: none; }
+.pending-slot.stale { opacity: 0.7; }
+.live-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+
+/* A countdown that ran out: the row stays for context but reads as over. */
+tr.ended td { color: var(--muted); text-decoration: line-through; }
+tr.ended td:last-child { text-decoration: none; }
+
+.next-steps { margin: 0; padding-left: 1.2rem; }
+.danger-zone { border-color: var(--danger-soft); }
+.danger-zone h2 { color: var(--danger); }
+.danger-zone > .form-stack + .form-stack { border-top: 1px solid var(--line); padding-top: 0.95rem; }

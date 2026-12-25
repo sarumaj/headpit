@@ -14,14 +14,16 @@
 <div class="notice danger" role="alert"><p><strong>Headscale API unreachable:</strong> {{.APIError}}</p></div>
 {{end}}
 
+{{template "pending-panel" .PendingPanel}}
+
 <section class="stats" aria-label="Mesh summary">
   <a class="stat {{if gt .NodesOnline 0}}ok{{end}}" href="{{.BasePath}}/nodes?filter=online">
     <span class="value" data-live-online>{{.NodesOnline}} / {{.NodesTotal}}</span>
     <span class="label">Nodes online</span>
   </a>
-  <a class="stat {{if gt .PendingCount 0}}warn{{end}}" href="{{.BasePath}}/ssh">
+  <a class="stat {{if gt .PendingCount 0}}warn{{end}}" href="{{.BasePath}}/ssh" data-live-pending-stat>
     <span class="value">{{.PendingCount}}</span>
-    <span class="label">Pending SSH</span>
+    <span class="label">Pending SSH requests</span>
   </a>
   {{if .GrantsEnabled}}
   <a class="stat {{if gt .GrantsCount 0}}warn{{end}}" href="{{.BasePath}}/ssh#grants">
@@ -39,42 +41,6 @@
   </a>
 </section>
 
-{{if .Pending}}
-<section class="panel urgent">
-  <div class="panel-head">
-    <h2>SSH sessions waiting for approval</h2>
-    <a class="button quiet small" href="{{.BasePath}}/ssh">Open SSH &amp; Root</a>
-  </div>
-  <div class="table-wrap stack">
-    <table>
-      <thead><tr><th>Since</th><th>From</th><th>Account @ server</th><th>Auth ID</th><th>Decision</th></tr></thead>
-      <tbody>
-      {{range .Pending}}
-      <tr>
-        <td class="num" data-label="Since">{{clock .Time}} <span class="muted small">({{agoTime .Time $.Now}})</span></td>
-        <td data-label="From">{{.SrcLabel}}{{if .SrcUser}} <span class="muted small">({{.SrcUser}})</span>{{end}}</td>
-        <td data-label="Account @ server"><strong>{{.User}}</strong>@{{.DstLabel}}</td>
-        <td data-label="Auth ID"><code>{{shortKey .ID}}</code></td>
-        <td class="actions decision">
-          <form class="inline" method="post" action="{{$.BasePath}}/ssh/approve">
-            <input type="hidden" name="id" value="{{.ID}}">
-            <input type="hidden" name="redirect" value="{{$.BasePath}}/">
-            <button class="ok small" type="submit">Approve</button>
-          </form>
-          <form class="inline" method="post" action="{{$.BasePath}}/ssh/reject">
-            <input type="hidden" name="id" value="{{.ID}}">
-            <input type="hidden" name="redirect" value="{{$.BasePath}}/">
-            <button class="danger small" type="submit">Refuse</button>
-          </form>
-        </td>
-      </tr>
-      {{end}}
-      </tbody>
-    </table>
-  </div>
-</section>
-{{end}}
-
 <div class="grid-2">
   <section class="panel">
     <div class="panel-head">
@@ -89,7 +55,7 @@
       <label class="field">User
         <select name="user" required>
           {{range .Users}}
-          <option value="{{.ID}}" {{if eq .Name $.Person}}selected{{end}}>{{.Name}}</option>
+          <option value="{{.ID}}" {{if eq .ID $.KeyUser}}selected{{end}}>{{.Name}}</option>
           {{end}}
         </select>
       </label>
@@ -110,15 +76,15 @@
         <thead><tr><th>Server</th><th>Until</th><th>By</th><th></th></tr></thead>
         <tbody>
         {{range .Grants}}
-        <tr>
+        <tr data-expires-row>
           <td><strong>{{.Host}}</strong></td>
-          <td class="num">{{clock .Until}} <span class="muted small">({{until .Until $.Now}})</span></td>
+          <td class="num">{{tt .Until "clockleft" $.Now}}</td>
           <td>{{.By}}</td>
           <td>
-            <form class="inline" method="post" action="{{$.BasePath}}/grants/revoke">
+            <form class="inline" method="post" action="{{$.BasePath}}/grants/revoke" data-confirm="Revoke root on {{.Host}} now?">
               <input type="hidden" name="host" value="{{.Host}}">
               <input type="hidden" name="redirect" value="{{$.BasePath}}/">
-              <button class="danger xs" type="submit">Revoke</button>
+              <button class="danger xs" type="submit" aria-label="Revoke root on {{.Host}}">Revoke</button>
             </form>
           </td>
         </tr>
@@ -179,7 +145,7 @@
       <tr>
         <td><a class="node-link" href="{{$.BasePath}}/nodes/{{.ID}}">{{.DisplayName}}</a></td>
         <td><div class="tag-list">{{range .Tags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">none</span>{{end}}</div></td>
-        <td class="muted small">{{ago .LastSeen $.Now}}</td>
+        <td class="muted small">{{ttStr .LastSeen "ago" $.Now "never"}}</td>
       </tr>
       {{end}}
       </tbody>

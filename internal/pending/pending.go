@@ -134,17 +134,30 @@ func (t *Tracker) Enabled() bool {
 	return t.path != ""
 }
 
+// Window is how long a request counts as waiting after its log line.
+func (t *Tracker) Window() time.Duration {
+	return t.window
+}
+
 // List parses the configured pending log file and returns undecided requests within the window,
-// newest first.
+// newest first; an unreadable file gives none (ListErr tells the two apart).
 func (t *Tracker) List(now time.Time) []Request {
+	reqs, _ := t.ListErr(now)
+	return reqs
+}
+
+// ListErr is List with the reason the log could not be read: an empty queue is only
+// reassuring when the log was read. Without a configured file it returns no requests and no
+// error (Enabled tells).
+func (t *Tracker) ListErr(now time.Time) ([]Request, error) {
 	if t.path == "" {
-		return nil
+		return nil, nil
 	}
 	data, err := os.ReadFile(t.path)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("read pending log: %w", err)
 	}
-	return t.Parse(string(data), now)
+	return t.Parse(string(data), now), nil
 }
 
 // Parse extracts undecided pending requests from raw log text, newest first.

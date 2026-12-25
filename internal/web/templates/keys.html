@@ -10,32 +10,46 @@
 <div class="notice danger" role="alert"><p><strong>Headscale API error:</strong> {{.APIError}}</p></div>
 {{end}}
 
-<section class="panel">
+<section class="panel" id="create">
   <div class="panel-head">
     <h2>Create pre-auth key</h2>
     <span class="badge info">Device join key</span>
   </div>
-  <p class="small muted">The device joins as the chosen user, or as its tags without one (for servers). <em>Ephemeral</em>: removed once offline, for temporary machines. <em>Reusable</em>: more than one device may use it. After creating, headpit shows the command to run on the device, once.</p>
+  <p class="small muted">A device joins with it without signing in: as the chosen user, or as its tags without one (servers). After creating, headpit shows the key and the command to run on the device, once.</p>
+  <nav class="chips" aria-label="Key presets">
+    <a class="chip" href="{{.BasePath}}/keys?preset=family#create" {{if eq .Form.Preset "family"}}aria-current="true"{{end}}>Family device (one-time, 24h)</a>
+    <a class="chip" href="{{.BasePath}}/keys?preset=server#create" {{if eq .Form.Preset "server"}}aria-current="true"{{end}}>Server (tag, reusable)</a>
+    <a class="chip" href="{{.BasePath}}/keys?preset=temporary#create" {{if eq .Form.Preset "temporary"}}aria-current="true"{{end}}>Temporary (ephemeral, 1h)</a>
+  </nav>
   <form class="form-stack" method="post" action="{{.BasePath}}/keys/preauth/create">
     <div class="form-row">
       <label class="field">User
         <select name="user">
-          <option value="">(tag-only key)</option>
+          <option value="">(none: a tagged device)</option>
           {{range .Users}}
-          <option value="{{.ID}}" {{if eq .Name $.Person}}selected{{end}}>{{.Name}}</option>
+          <option value="{{.ID}}" {{if eq .ID $.Form.User}}selected{{end}}>{{.Name}}</option>
           {{end}}
         </select>
       </label>
-      <label class="field">Expires in
-        <input type="text" name="expires_in" value="1h" placeholder="1h, 24h, 30d" required>
+      <label class="field">Valid for
+        <select name="expires_in" data-custom-toggle="expires-custom">
+          {{range keyExpiryChoices}}
+          <option value="{{.Value}}" {{if eq .Value $.Form.ExpiresIn}}selected{{end}}>{{.Label}}</option>
+          {{end}}
+          <option value="custom" {{if eq .Form.ExpiresIn "custom"}}selected{{end}}>Custom…</option>
+        </select>
+      </label>
+      <label class="field" id="expires-custom">Custom lifetime
+        <input type="text" name="expires_custom" value="{{.Form.Custom}}" data-required-when-shown placeholder="e.g. 3d, 2w, 12 hours" autocomplete="off">
+        <span class="small muted">Used with “Custom…”: minutes (m), hours (h), days (d) or weeks (w).</span>
       </label>
       <label class="field">ACL tags (optional)
-        <input type="text" name="acl_tags" placeholder="tag:server">
+        <input type="text" name="acl_tags" value="{{.Form.Tags}}" placeholder="tag:server" autocomplete="off">
       </label>
     </div>
     <div class="actions">
-      <label class="check"><input type="checkbox" name="ephemeral" value="1" checked> Ephemeral (removed after disconnect)</label>
-      <label class="check"><input type="checkbox" name="reusable" value="1"> Reusable (multiple devices)</label>
+      <label class="check"><input type="checkbox" name="reusable" value="1" {{if .Form.Reusable}}checked{{end}}> Reusable: more than one device may join with it</label>
+      <label class="check"><input type="checkbox" name="ephemeral" value="1" {{if .Form.Ephemeral}}checked{{end}}> Ephemeral: remove the device soon after it goes offline</label>
       <button type="submit">Create pre-auth key</button>
     </div>
   </form>
@@ -65,15 +79,15 @@
           {{if .Reusable}}<span class="badge">reusable</span>{{end}}
         </div></td>
         <td><div class="tag-list">{{range .ACLTags}}<span class="badge">{{.}}</span>{{else}}<span class="muted small">—</span>{{end}}</div></td>
-        <td class="small muted">{{fmtTime .Expiration}}</td>
+        <td class="small muted">{{ttStr .Expiration "date" $.Now "never"}}</td>
         <td class="actions">
           {{if .Usable $.Now}}
-          <form class="inline" method="post" action="{{$.BasePath}}/keys/preauth/expire">
+          <form class="inline" method="post" action="{{$.BasePath}}/keys/preauth/expire" data-confirm="Expire {{if .User}}{{.User.Name}}'s{{else}}the tag-only{{end}} key {{.MaskedKey}} now? No new device can join with it; devices that joined stay.">
             <input type="hidden" name="id" value="{{.ID}}">
-            <button class="quiet xs" type="submit">Expire</button>
+            <button class="quiet xs" type="submit" aria-label="Expire key {{.MaskedKey}}">Expire</button>
           </form>
           {{end}}
-          <form class="inline" method="post" action="{{$.BasePath}}/keys/preauth/delete" data-confirm="Delete pre-auth key #{{.ID}}?">
+          <form class="inline" method="post" action="{{$.BasePath}}/keys/preauth/delete" data-confirm="Delete {{if .User}}{{.User.Name}}'s{{else}}the tag-only{{end}} key {{.MaskedKey}}? No new device can join with it; devices that joined stay.">
             <input type="hidden" name="id" value="{{.ID}}">
             <button class="danger xs" type="submit">Delete</button>
           </form>
@@ -101,9 +115,9 @@
       <tr>
         <td class="num muted">{{.ID}}</td>
         <td><code>{{.Prefix}}</code></td>
-        <td class="small muted">{{fmtTime .CreatedAt}}</td>
-        <td class="small muted">{{ago .LastSeen $.Now}}</td>
-        <td class="small muted">{{fmtTime .Expiration}}</td>
+        <td class="small muted">{{ttStr .CreatedAt "date" $.Now "—"}}</td>
+        <td class="small muted">{{ttStr .LastSeen "ago" $.Now "never"}}</td>
+        <td class="small muted">{{ttStr .Expiration "date" $.Now "never"}}</td>
         <td>
           {{if .IsExpired $.Now}}<span class="badge danger">expired</span>
           {{else if expiresSoon . $.Now}}<span class="badge warn">expires in {{untilStr .Expiration $.Now}}</span>
@@ -111,12 +125,12 @@
         </td>
         <td class="actions">
           {{if not (.IsExpired $.Now)}}
-          <form class="inline" method="post" action="{{$.BasePath}}/keys/api/expire" data-confirm="Expire API key {{.Prefix}}?">
+          <form class="inline" method="post" action="{{$.BasePath}}/keys/api/expire" data-confirm="Expire API key {{.Prefix}}? Programs using it (headpit itself, if it is headpit's) stop working.">
             <input type="hidden" name="prefix" value="{{.Prefix}}">
             <button class="quiet xs" type="submit">Expire</button>
           </form>
           {{end}}
-          <form class="inline" method="post" action="{{$.BasePath}}/keys/api/delete" data-confirm="Delete API key {{.Prefix}}?">
+          <form class="inline" method="post" action="{{$.BasePath}}/keys/api/delete" data-confirm="Delete API key {{.Prefix}}? Programs using it (headpit itself, if it is headpit's) stop working.">
             <input type="hidden" name="prefix" value="{{.Prefix}}">
             <button class="danger xs" type="submit">Delete</button>
           </form>
@@ -131,7 +145,7 @@
 
   <form class="form-row" method="post" action="{{.BasePath}}/keys/api/create">
     <label class="field">New API key lifetime
-      <input type="text" name="expires_in" value="90d" placeholder="30d, 90d, 365d" required>
+      <input type="text" name="expires_in" value="{{.APIExpiresIn}}" placeholder="30d, 90d, 365d" required>
     </label>
     <button class="secondary" type="submit">Create API key</button>
   </form>

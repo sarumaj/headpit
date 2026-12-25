@@ -100,6 +100,9 @@ jobs:
       - name: JavaScript syntax
         run: node --check internal/web/static/app.js
 
+      - name: JavaScript tests
+        run: node --test internal/web/testdata/app.test.js
+
       - name: markdownlint
         run: npx --yes markdownlint-cli2@0.24.2 "**/*.md"
 

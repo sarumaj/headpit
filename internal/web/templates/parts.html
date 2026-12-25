@@ -1,0 +1,131 @@
+{{/* The pending requests panel: one template for the overview, the SSH page and /api/pending,
+which app.js swaps in place when the queue changes. */}}
+{{define "pending-panel"}}
+<div id="pending-panel" class="pending-slot" data-view="{{.View}}" data-ids="{{.IDs}}" data-rev="{{.Rev}}" data-state="{{.State}}"{{if .FocusID}} data-focus="{{.FocusID}}"{{end}}>
+{{if eq .View "overview"}}
+  {{if .Err}}
+  <div class="notice warn" role="alert">
+    <p><strong>Cannot read the pending SSH requests.</strong> New requests do not show up until this is fixed: check <code>ssh.pending_file</code> and that headpit may read it.</p>
+    <p class="small muted">{{.Err}}</p>
+  </div>
+  {{else if .Rows}}
+  <section class="panel urgent" aria-labelledby="pending-title">
+    <div class="panel-head">
+      <h2 id="pending-title">{{len .Rows}} SSH {{if eq (len .Rows) 1}}request{{else}}requests{{end}} waiting</h2>
+      <a class="button quiet small" href="{{.BasePath}}/ssh">Open SSH approvals</a>
+    </div>
+    {{template "pending-cards" .}}
+  </section>
+  {{end}}
+{{else}}
+  <section class="panel {{if .Rows}}urgent{{end}}" aria-labelledby="pending-title">
+    <div class="panel-head">
+      <h2 id="pending-title">Pending requests{{if .Rows}} <span class="muted">({{len .Rows}})</span>{{end}}</h2>
+      {{if .Err}}<span class="badge danger">Log unreadable</span>{{else if .Enabled}}<span class="badge info">Live · checks every 3 s</span>{{else}}<span class="badge">Log reader off</span>{{end}}
+    </div>
+    {{if .Err}}
+    <div class="notice danger" role="alert">
+      <p><strong>Cannot read the pending requests</strong>, so this list may miss some. Check <code>ssh.pending_file</code> and that headpit may read it; meanwhile, decide by the Auth ID from the device's link below.</p>
+      <p class="small muted">{{.Err}}</p>
+    </div>
+    {{else if not .Enabled}}
+    <div class="notice info"><p>Automatic discovery is off (no <code>ssh.pending_file</code>). Enter the Auth ID from the device's link below.</p></div>
+    {{end}}
+    {{if .Rows}}
+    {{template "pending-cards" .}}
+    {{else if .FocusID}}
+    <p class="muted"><code class="wrap">{{.FocusID}}</code> is not in the waiting list{{if not .Err}} (already decided, or the client stopped waiting){{end}}.</p>
+    {{else if and .Enabled (not .Err)}}
+    <p class="muted">No SSH requests waiting. headpit checks every 3 seconds.</p>
+    {{end}}
+
+    {{if and .FocusValid (not .FocusMatched)}}
+    <div class="notice warn" data-decision>
+      <p>You can still send Headscale a decision for <code class="wrap">{{.FocusID}}</code>, but headpit cannot tell which device asks for which server: approve only a request you started yourself.</p>
+      <div class="actions">
+        <form class="inline" method="post" action="{{.BasePath}}/ssh/approve" data-confirm="Approve the unknown request {{.FocusID}}? headpit cannot show who asks or for which server.">
+          <input type="hidden" name="id" value="{{.FocusID}}">
+          <input type="hidden" name="redirect" value="{{.Redirect}}">
+          <button class="ok" type="submit" data-busy-text="Approving…">Approve unknown request</button>
+        </form>
+        <form class="inline" method="post" action="{{.BasePath}}/ssh/reject">
+          <input type="hidden" name="id" value="{{.FocusID}}">
+          <input type="hidden" name="redirect" value="{{.Redirect}}">
+          <button class="danger" type="submit" data-busy-text="Refusing…">Refuse</button>
+        </form>
+      </div>
+    </div>
+    {{end}}
+  </section>
+{{end}}
+</div>
+{{end}}
+
+{{define "pending-cards"}}
+<p class="small muted">An approval lets that device connect to that server as that account for the policy's check period.</p>
+<ul class="requests">
+  {{range .Rows}}
+  <li class="request{{if .Root}} root{{end}}" data-decision>
+    <div class="request-head">
+      <p class="request-target"><strong>{{.User}}</strong>@<strong>{{.DstLabel}}</strong>{{if .Root}} <span class="badge danger">root account</span>{{end}}</p>
+      <span class="small muted">asked {{tt .Time "clockago" $.Now}}</span>
+    </div>
+    <p>From <strong>{{.SrcLabel}}</strong>{{if .SrcUser}} · {{.SrcUser}}{{else}} <span class="muted small">(tagged device)</span>{{end}}</p>
+    {{if .Root}}
+    <p class="small">{{if .Grant}}<span class="badge warn">root grant active</span> on {{.Grant.Host}} until {{tt .Grant.Until "clockleft" $.Now}}, by {{.Grant.By}}.{{else if $.GrantsEnabled}}No temporary root grant runs on {{.DstLabel}}: the policy itself lets root ask here.{{else}}Root on {{.DstLabel}}: full control of that server.{{end}}</p>
+    {{end}}
+    <p class="small muted">Leaves the list {{tt .Expires "in" $.Now}} unless decided.</p>
+    <div class="decision">
+      <form class="inline" method="post" action="{{$.BasePath}}/ssh/approve"{{if .Root}} data-confirm="Approve ROOT on {{.DstLabel}} for {{.SrcLabel}}{{if .SrcUser}} ({{.SrcUser}}){{end}}? Root controls the whole server."{{end}}>
+        <input type="hidden" name="id" value="{{.ID}}">
+        <input type="hidden" name="redirect" value="{{$.Redirect}}">
+        <button class="ok" type="submit" data-busy-text="Approving…" aria-label="Approve {{.User}}@{{.DstLabel}} from {{.SrcLabel}}">Approve</button>
+      </form>
+      <form class="inline" method="post" action="{{$.BasePath}}/ssh/reject">
+        <input type="hidden" name="id" value="{{.ID}}">
+        <input type="hidden" name="redirect" value="{{$.Redirect}}">
+        <button class="danger" type="submit" data-busy-text="Refusing…" aria-label="Refuse {{.User}}@{{.DstLabel}} from {{.SrcLabel}}">Refuse</button>
+      </form>
+    </div>
+    <details class="small" data-key="{{.ID}}">
+      <summary>Request details</summary>
+      <dl class="kv">
+        <dt>Auth ID</dt>
+        <dd><code class="wrap">{{.ID}}</code> <button type="button" class="copy-btn" data-copy="{{.ID}}" aria-label="Copy Auth ID">Copy</button></dd>
+        <dt>Devices</dt>
+        <dd><a href="{{$.BasePath}}/nodes/{{.SrcNode}}">{{.SrcLabel}}</a> (node {{.SrcNode}}) → <a href="{{$.BasePath}}/nodes/{{.DstNode}}">{{.DstLabel}}</a> (node {{.DstNode}})</dd>
+        <dt>Asked at</dt>
+        <dd>{{tt .Time "date" $.Now}}</dd>
+      </dl>
+    </details>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{/* The notice after an action: its text, next steps, and a one-time secret. */}}
+{{define "flash"}}
+<div class="notice {{.Kind}}" role="status">
+  <p>{{.Text}}</p>
+  {{if .Detail}}<p class="small">{{.Detail}}</p>{{end}}
+  {{if not .Until.IsZero}}<p class="small">Valid until {{tt .Until "clockleft" .Now}}.</p>{{end}}
+  {{if .Links}}<ul class="next-steps">{{range .Links}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
+  {{if .Secret}}
+  <p><strong>Copy this key now: it cannot be shown again.</strong></p>
+  <div class="secret-box" data-one-time>
+    <code>{{.Secret}}</code>
+    <button type="button" class="copy-btn" data-copy="{{.Secret}}" aria-label="Copy key">Copy key</button>
+  </div>
+  {{if .SecretHint}}<p class="small muted">{{.SecretHint}}</p>{{end}}
+  {{if .Command}}
+  <div class="secret-box" data-one-time>
+    <code>{{.Command}}</code>
+    <button type="button" class="copy-btn" data-copy="{{.Command}}" aria-label="Copy connection command">Copy connection command</button>
+  </div>
+  {{end}}
+  {{if .ShareText}}
+  <p class="small">For a phone: <button type="button" class="copy-btn" data-copy="{{.ShareText}}" aria-label="Copy server address and key, to send to the phone">Copy server and key</button> <span class="muted">and send them to the phone over a private channel.</span></p>
+  {{end}}
+  {{end}}
+</div>
+{{end}}
