@@ -8,6 +8,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-25
+
+### Added
+
+- policy in plain words and a QR code for a new key
+- phone layout, needs-attention overview and clearer lists
+- live approvals in place, safer decisions, keys and expiry
+
+### Fixed
+
+- time left keeps its minutes under two days and its hours under a week
+
 ## 0.4.0 - 2026-12-24
 
 ### Added
