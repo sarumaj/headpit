@@ -43,9 +43,12 @@ first-class support for Tailscale SSH check approvals and temporary root grants.
 - **Keys (`/keys`):** create, expire, and delete pre-auth keys (ephemeral, reusable, ACL tags) and
   API keys, showing newly generated secrets exactly once. The form starts as a family device's
   key (one-time, a day) with presets for a server (tagged, reusable) and a temporary device
-  (ephemeral, an hour), and keeps its values after an error.
-- **Policy (`/policy`):** read-only viewer in `file` mode, live HuJSON editor in `database` mode,
-  and policy validation via `/api/v1/policy/check`.
+  (ephemeral, an hour), and keeps its values after an error. A new key comes with the command
+  for a computer and, for a phone, the server and key to copy or as a QR code to scan.
+- **Policy (`/policy`):** the policy in plain words (who may reach what, who may use SSH where
+  and as which account, with or without approval, the groups with their members, and for each
+  device who can reach it), read-only HuJSON in `file` mode, a live HuJSON editor in `database`
+  mode, and validation via `/api/v1/policy/check`.
 - **Who is signed in:** the top bar and the footer show the person's display name (the proxy's
   `Remote-Name`, else the user name) and, with `sign_out_url`, a link to the proxy's sign-out.
   The interface is in English only.

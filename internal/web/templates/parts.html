@@ -124,7 +124,8 @@ which app.js swaps in place when the queue changes. */}}
   </div>
   {{end}}
   {{if .ShareText}}
-  <p class="small">For a phone: <button type="button" class="copy-btn" data-copy="{{.ShareText}}" aria-label="Copy server address and key, to send to the phone">Copy server and key</button> <span class="muted">and send them to the phone over a private channel.</span></p>
+  <p class="small">For a phone: <button type="button" class="copy-btn" data-copy="{{.ShareText}}" aria-label="Copy server address and key, to send to the phone">Copy server and key</button> <span class="muted">and send them to the phone over a private channel{{if .QR}}, or scan the code below with the phone's camera to copy them there{{end}}.</span></p>
+  {{with .QR}}<figure class="qr-box">{{.}}<figcaption class="small muted">Server address and key, for the phone's camera. Shown once, like the key.</figcaption></figure>{{end}}
   {{end}}
   {{end}}
 </div>

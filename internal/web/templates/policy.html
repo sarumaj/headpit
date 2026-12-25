@@ -25,7 +25,93 @@
 </div>
 {{end}}
 
-<section class="panel">
+{{with .Summary}}
+{{if .AllowAll}}<div class="notice warn"><p><strong>This policy has no <code>acls</code> and no <code>grants</code>:</strong> Headscale then lets every device reach every other on every port.</p></div>{{end}}
+{{if .NodesUnknown}}<div class="notice warn"><p>The device list could not be loaded: tags and users are shown without their devices, and the list of who can reach each device is left out.</p></div>{{end}}
+<section class="panel" aria-labelledby="rules-title">
+  <div class="panel-head">
+    <h2 id="rules-title">Who may reach what (ACL rules)</h2>
+    <span class="badge">{{len .Rules}} {{if eq (len .Rules) 1}}rule{{else}}rules{{end}}</span>
+  </div>
+  <p class="small muted">The policy's <code>acls</code> in words, read by headpit; Headscale's own check (Validate below) decides.</p>
+  <div class="table-wrap stack">
+    <table>
+      <thead><tr><th>Who</th><th>May reach</th></tr></thead>
+      <tbody>
+      {{range .Rules}}
+      <tr>
+        <td class="title">{{join .Who ", "}}</td>
+        <td data-label="May reach">{{join .Reach "; "}}{{with .Proto}} <span class="muted small">(protocol {{.}})</span>{{end}}</td>
+      </tr>
+      {{else}}
+      <tr class="empty"><td colspan="2" class="muted">{{if .AllowAll}}No ACL rules: everything is allowed (above).{{else if .Grants}}No ACL rules: the grants decide (not explained here).{{else}}No access rules: no device may reach another.{{end}}</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{if .Grants}}<p class="notice warn small">The policy also has {{.Grants}} <code>grants</code>, which this summary does not explain: they may allow more than these rules show. See the policy below.</p>{{end}}
+</section>
+
+{{if .SSH}}
+<section class="panel" aria-labelledby="ssh-rules-title">
+  <h2 id="ssh-rules-title">Who may use SSH where</h2>
+  <p class="small muted">Tailscale SSH also needs an ACL rule that lets the device reach the server on port 22. A <em>check</em> rule makes each session wait for an approval (under SSH approvals) once per check period.</p>
+  <div class="table-wrap stack">
+    <table>
+      <thead><tr><th>Who</th><th>To</th><th>As</th><th>How</th></tr></thead>
+      <tbody>
+      {{range .SSH}}
+      <tr>
+        <td class="title">{{join .Who ", "}}</td>
+        <td data-label="To">{{join .To "; "}}</td>
+        <td data-label="As">{{join .Accounts ", "}}</td>
+        <td data-label="How">{{if .Check}}<span class="badge warn">with a check</span> <span class="small muted">{{if eq .Period "always"}}every session waits for approval{{else}}approved again after {{or .Period "12h (the default)"}}{{end}}</span>{{else}}<span class="badge">directly</span>{{end}}</td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+
+{{if and .Nodes (not .NodesUnknown)}}
+<section class="panel" aria-labelledby="reach-title">
+  <h2 id="reach-title">Who can reach each device</h2>
+  {{if .Grants}}<p class="small muted">By the ACL rules only; the grants may add more.</p>{{end}}
+  <div class="table-wrap stack">
+    <table>
+      <thead><tr><th>Device</th><th>Reachable by</th></tr></thead>
+      <tbody>
+      {{range .Nodes}}
+      <tr>
+        <td class="title"><a class="node-link" href="{{$.BasePath}}/nodes/{{.Node.ID}}">{{.Node.DisplayName}}</a></td>
+        <td data-label="Reachable by">
+          {{if .By}}<ul class="plain-list">{{range .By}}<li>{{.Who}} <span class="muted small">· {{.Ports}}{{with .Proto}} · {{.}} only{{end}}</span></li>{{end}}</ul>{{else if $.Summary.AllowAll}}<span class="muted">every device</span>{{else if $.Summary.Grants}}<span class="muted">no matching ACL rule</span>{{else}}<span class="muted">nobody else</span>{{end}}
+        </td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+
+{{if .Groups}}
+<section class="panel" aria-labelledby="groups-title">
+  <h2 id="groups-title">Groups</h2>
+  <dl class="kv">
+    {{range .Groups}}<dt><code>{{.Name}}</code></dt><dd>{{join .Members ", "}}</dd>{{end}}
+  </dl>
+</section>
+{{end}}
+{{end}}
+
+{{if .SummaryError}}
+<div class="notice warn"><p>headpit could not read the policy to summarize it: {{.SummaryError}}. Headscale's check below says whether Headscale can.</p></div>
+{{end}}
+
+<details class="panel" {{if or (not .Summary) (not .ReadOnly)}}open{{end}}>
+  <summary>The policy as written (HuJSON)</summary>
   {{if .ReadOnly}}
   <pre class="code-view"><code>{{.Policy}}</code></pre>
   <form method="post" action="{{.BasePath}}/policy/check">
@@ -43,5 +129,5 @@
     </div>
   </form>
   {{end}}
-</section>
+</details>
 {{template "foot" .}}
