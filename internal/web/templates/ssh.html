@@ -13,12 +13,15 @@
 
 {{template "pending-panel" .PendingPanel}}
 
-<form class="form-row panel" method="get" action="{{.BasePath}}/approve" aria-label="Decide by Auth ID">
-  <label class="field">Decide by Auth ID <span class="small muted">(from the link the device shows)</span>
-    <input type="text" name="id" value="{{.FocusID}}" placeholder="hskey-authreq-…" autocomplete="off" required>
-  </label>
-  <button class="secondary" type="submit">Inspect</button>
-</form>
+<details class="panel" {{if .FocusID}}open{{end}}>
+  <summary>Decide by Auth ID</summary>
+  <form class="form-row" method="get" action="{{.BasePath}}/approve">
+    <label class="field">Auth ID <span class="small muted">(the end of the link the device shows)</span>
+      <input type="text" name="id" value="{{.FocusID}}" placeholder="hskey-authreq-…" autocomplete="off" required>
+    </label>
+    <button class="secondary" type="submit">Inspect</button>
+  </form>
+</details>
 
 {{if .GrantsEnabled}}
 <section class="panel" id="grants">
@@ -33,7 +36,7 @@
       <tbody>
       {{range .Grants}}
       <tr data-expires-row>
-        <td data-label="Server"><strong>{{.Host}}</strong></td>
+        <td class="title"><strong>{{.Host}}</strong></td>
         <td class="num" data-label="Active until">{{tt .Until "clockleft" $.Now}}</td>
         <td data-label="Granted by">{{.By}}</td>
         <td class="decision">
@@ -44,7 +47,7 @@
         </td>
       </tr>
       {{else}}
-      <tr class="empty"><td colspan="4" class="muted">None active.</td></tr>
+      <tr class="empty"><td colspan="4" class="muted">No temporary root access is active.</td></tr>
       {{end}}
       </tbody>
     </table>
@@ -70,17 +73,17 @@
 {{if .Recent}}
 <section class="panel">
   <h2>Recent decisions</h2>
-  <div class="table-wrap">
+  <div class="table-wrap stack">
     <table>
       <thead><tr><th>Time</th><th>Decision</th><th>By</th><th>Target</th><th>Auth ID</th></tr></thead>
       <tbody>
       {{range .Recent}}
       <tr>
-        <td class="num">{{tt .At "clock" $.Now}}</td>
-        <td><span class="badge {{if eq .Action "approved"}}ok{{else}}danger{{end}}">{{.Action}}</span></td>
-        <td>{{.By}}</td>
-        <td>{{if .DstLabel}}{{if .User}}<strong>{{.User}}</strong>@{{end}}{{.DstLabel}}{{if .SrcLabel}} <span class="muted small">from {{.SrcLabel}}</span>{{end}}{{else}}—{{end}}</td>
-        <td><code>{{shortKey .ID}}</code></td>
+        <td class="num title">{{tt .At "clock" $.Now}}</td>
+        <td data-label="Decision"><span class="badge {{if eq .Action "approved"}}ok{{else}}danger{{end}}">{{.Action}}</span></td>
+        <td data-label="By">{{.By}}</td>
+        <td data-label="Target">{{if .DstLabel}}{{if .User}}<strong>{{.User}}</strong>@{{end}}{{.DstLabel}}{{if .SrcLabel}} <span class="muted small">from {{.SrcLabel}}</span>{{end}}{{else}}—{{end}}</td>
+        <td data-label="Auth ID"><code>{{shortKey .ID}}</code></td>
       </tr>
       {{end}}
       </tbody>

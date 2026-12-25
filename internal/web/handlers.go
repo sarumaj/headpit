@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -131,7 +132,12 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			keyUser = v
 		}
 	}
+	attention, unchecked := s.attention(r.Context(), nodes, now)
 	view := OverviewView{
+		Attention:      attention,
+		Unchecked:      unchecked,
+		ConnectOpen:    err == nil && len(nodes) == 0,
+		UsersFailed:    uErr != nil,
 		KeyUser:        keyUser,
 		BaseView:       base,
 		APIError:       apiErr,
@@ -206,16 +212,25 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 	}
 	sortNodes(nodes)
 
-	filtered := filterNodes(nodes, filter, query)
+	sortBy := r.URL.Query().Get("sort")
+	sortNodesBy(nodes, sortBy, now)
+	// The chip filters on the server; the search only hides rows, so that the live filter of
+	// the page can bring back every node of the chip.
+	filtered := filterNodes(nodes, filter, "")
+	shown := len(filterNodes(filtered, "", query))
 	view := NodesView{
-		BaseView: s.baseView(r, "Nodes", "nodes", s.pending.List(now), s.grants.List(now)),
-		APIError: apiErr,
-		Nodes:    filtered,
-		Total:    len(nodes),
-		Users:    users,
-		Filter:   filter,
-		Query:    query,
-		Now:      now,
+		Shown:       shown,
+		NodesFailed: err != nil,
+		Sort:        sortBy,
+		UsersFailed: uErr != nil,
+		BaseView:    s.baseView(r, "Nodes", "nodes", s.pending.List(now), s.grants.List(now)),
+		APIError:    apiErr,
+		Nodes:       filtered,
+		Total:       len(nodes),
+		Users:       users,
+		Filter:      filter,
+		Query:       query,
+		Now:         now,
 	}
 	s.render(w, "nodes.html", view)
 }
@@ -277,12 +292,19 @@ func (s *Server) handleNodeDetail(w http.ResponseWriter, r *http.Request) {
 		}}, allRoutes...)
 	}
 
+	var baseDomain string
+	if s.cfg.Headscale.ConfigFile != "" {
+		if sc, err := headscale.ReadServerConfig(s.cfg.Headscale.ConfigFile); err == nil && sc.MagicDNS {
+			baseDomain = sc.BaseDomain
+		}
+	}
 	view := NodeDetailView{
-		BaseView: s.baseView(r, node.DisplayName(), "nodes", s.pending.List(now), s.grants.List(now)),
-		Node:     node,
-		Routes:   allRoutes,
-		TagsText: strings.Join(node.Tags, ", "),
-		Now:      now,
+		BaseDomain: baseDomain,
+		BaseView:   s.baseView(r, node.DisplayName(), "nodes", s.pending.List(now), s.grants.List(now)),
+		Node:       node,
+		Routes:     allRoutes,
+		TagsText:   strings.Join(node.Tags, ", "),
+		Now:        now,
 	}
 	s.render(w, "node.html", view)
 }
@@ -494,10 +516,11 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, UserRow{User: u, NodeCount: counts[u.ID]})
 	}
 	view := UsersView{
-		BaseView: s.baseView(r, "Users", "users", s.pending.List(now), s.grants.List(now)),
-		APIError: apiErr,
-		Users:    rows,
-		Now:      now,
+		UsersFailed: err != nil,
+		BaseView:    s.baseView(r, "Users", "users", s.pending.List(now), s.grants.List(now)),
+		APIError:    apiErr,
+		Users:       rows,
+		Now:         now,
 	}
 	s.render(w, "users.html", view)
 }
@@ -594,6 +617,15 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request) {
 
 	base := s.baseView(r, "Keys", "keys", s.pending.List(now), s.grants.List(now))
 	form := keyFormFor(r.URL.Query().Get("preset"), base.Person, users)
+	if u := r.URL.Query().Get("user"); digitsOnly.MatchString(u) {
+		form.User = u
+	}
+	var own string
+	for _, k := range apiKeys {
+		if s.hs.UsesAPIKey(k.Prefix) {
+			own = k.Prefix
+		}
+	}
 	apiExpires := "90d"
 	if base.Flash != nil && base.Flash.Form != nil {
 		form = form.overlay(base.Flash.Form)
@@ -602,16 +634,20 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	view := KeysView{
-		Form:         form,
-		APIExpiresIn: apiExpires,
-		BaseView:     base,
-		APIError:     apiErr,
-		Users:        users,
-		PreAuthKeys:  shown,
-		HiddenKeys:   len(preAuth) - len(shown),
-		ShowAll:      showAll,
-		APIKeys:      apiKeys,
-		Now:          now,
+		PreAuthFailed: pErr != nil,
+		APIKeysFailed: aErr != nil,
+		OwnAPIKey:     own,
+		UsersFailed:   err != nil,
+		Form:          form,
+		APIExpiresIn:  apiExpires,
+		BaseView:      base,
+		APIError:      apiErr,
+		Users:         users,
+		PreAuthKeys:   shown,
+		HiddenKeys:    len(preAuth) - len(shown),
+		ShowAll:       showAll,
+		APIKeys:       apiKeys,
+		Now:           now,
 	}
 	s.render(w, "keys.html", view)
 }
@@ -938,6 +974,10 @@ func filterNodes(nodes []headscale.Node, filter, query string) []headscale.Node 
 			if len(n.PendingRoutes()) == 0 {
 				continue
 			}
+		case "exit":
+			if !n.IsExitNode() && !n.OffersExitNode() {
+				continue
+			}
 		}
 		if q != "" && !nodeMatches(n, q) {
 			continue
@@ -1155,4 +1195,119 @@ func (f KeyForm) overlay(v map[string]string) KeyForm {
 	f.Ephemeral = v["ephemeral"] == "1" || v["ephemeral"] == "on"
 	f.Reusable = v["reusable"] == "1" || v["reusable"] == "on"
 	return f
+}
+
+// sortNodesBy orders nodes for the list: by "seen", the longest offline first (online ones
+// last); by "expiry", the soonest key expiry first (never-expiring last); else online first,
+// by name.
+func sortNodesBy(nodes []headscale.Node, by string, now time.Time) {
+	sortNodes(nodes)
+	switch by {
+	case "seen":
+		seen := func(n headscale.Node) time.Time {
+			if n.Online {
+				return now
+			}
+			t, err := time.Parse(time.RFC3339Nano, n.LastSeen)
+			if err != nil {
+				return time.Time{}
+			}
+			return t
+		}
+		sort.SliceStable(nodes, func(i, j int) bool { return seen(nodes[i]).Before(seen(nodes[j])) })
+	case "expiry":
+		expiry := func(n headscale.Node) time.Time {
+			if t, ok := n.ExpiryTime(); ok {
+				return t
+			}
+			return time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+		}
+		sort.SliceStable(nodes, func(i, j int) bool { return expiry(nodes[i]).Before(expiry(nodes[j])) })
+	}
+}
+
+// attention collects the overview's "Needs attention": nodes whose key expired (they are out
+// until they sign in again) or expires within a week, reusable pre-auth keys that expire
+// within a week, and API keys that expired or expire within 30 days, headpit's own first.
+//
+// unchecked names what could not be checked (a list that failed to load), so that an empty
+// or short list is not taken for "all is well".
+func (s *Server) attention(ctx context.Context, nodes []headscale.Node, now time.Time) (out []AttentionItem, unchecked []string) {
+	base := s.cfg.BasePath
+	label := func(n headscale.Node) string {
+		if n.User != nil && !n.IsTagged() {
+			return n.DisplayName() + " (" + n.User.Name + ")"
+		}
+		return n.DisplayName()
+	}
+	for _, n := range nodes {
+		t, ok := n.ExpiryTime()
+		switch {
+		case !ok || n.IsEphemeral():
+		case !t.After(now):
+			item := AttentionItem{
+				Kind: "danger", Label: label(n), Href: base + "/nodes/" + n.ID,
+				Text: "is out of the mesh: its key expired", At: t, AtMode: timeAgo,
+				Action: "Send a new key", ActionHref: base + "/keys?preset=family#create",
+			}
+			if n.IsTagged() {
+				item.ActionHref = base + "/keys?preset=server#create"
+			} else if n.User != nil {
+				item.ActionHref = base + "/keys?preset=family&user=" + url.QueryEscape(n.User.ID) + "#create"
+			}
+			out = append(out, item)
+		case !t.After(now.Add(7 * 24 * time.Hour)):
+			out = append(out, AttentionItem{
+				Kind: "warn", Label: label(n), Href: base + "/nodes/" + n.ID,
+				Text: "must sign in again: its key expires", At: t, AtMode: timeIn,
+			})
+		}
+	}
+	if keys, err := s.hs.ListPreAuthKeys(ctx); err != nil {
+		unchecked = append(unchecked, "pre-auth keys")
+	} else {
+		for _, k := range keys {
+			t, err := time.Parse(time.RFC3339Nano, k.Expiration)
+			if err != nil || !k.Reusable || !k.Usable(now) || t.After(now.Add(7*24*time.Hour)) {
+				continue
+			}
+			owner := strings.Join(k.ACLTags, ", ")
+			if k.User != nil {
+				owner = k.User.Name
+			}
+			out = append(out, AttentionItem{
+				Kind: "warn", Label: "Reusable key " + k.MaskedKey() + " (" + owner + ")", Href: base + "/keys",
+				Text: "expires", At: t, AtMode: timeIn,
+			})
+		}
+	}
+	if keys, err := s.hs.ListAPIKeys(ctx); err != nil {
+		unchecked = append(unchecked, "API keys")
+	} else {
+		for _, k := range keys {
+			t, err := time.Parse(time.RFC3339Nano, k.Expiration)
+			if err != nil || t.After(now.Add(30*24*time.Hour)) {
+				continue
+			}
+			own := s.hs.UsesAPIKey(k.Prefix)
+			if t.Before(now.Add(-7*24*time.Hour)) && !own {
+				// Long expired and not headpit's: the keys page shows it, it needs nothing.
+				continue
+			}
+			item := AttentionItem{Kind: "warn", Label: "API key " + k.Prefix, Href: base + "/keys#api", Text: "expires", At: t, AtMode: timeIn}
+			if !t.After(now) {
+				item.Kind, item.Text, item.AtMode = "danger", "expired", timeAgo
+			}
+			if own {
+				item.Kind = "danger"
+				item.Label = "headpit's own API key " + k.Prefix
+				item.Action = "Create a new one and put it in headscale.api_key_file"
+				item.ActionHref = base + "/keys#api"
+				out = append([]AttentionItem{item}, out...)
+				continue
+			}
+			out = append(out, item)
+		}
+	}
+	return out, unchecked
 }

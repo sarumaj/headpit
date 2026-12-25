@@ -2,13 +2,13 @@
 <div class="page-head">
   <div>
     <h1>
-      <span class="dot {{if .Node.Online}}online{{end}}"></span>
+      <span class="dot {{if .Node.Online}}online{{end}}" aria-hidden="true"></span>
       {{.Node.DisplayName}}
     </h1>
     <p class="muted">
       Node #{{.Node.ID}}
       {{if and (ne .Node.Name "") (ne .Node.Name .Node.DisplayName)}} · hostname <code>{{.Node.Name}}</code>{{end}}
-      {{if .Node.User}} · user <strong>{{.Node.User.Name}}</strong>{{end}}
+      {{if .Node.IsTagged}} · tagged {{join .Node.Tags ", "}}{{else if .Node.User}} · user <strong>{{.Node.User.Name}}</strong>{{end}}
     </p>
   </div>
   <div class="actions">
@@ -22,14 +22,16 @@
     <dl class="kv">
       <dt>Status</dt>
       <dd>
-        {{if .Node.Online}}<span class="badge ok">online</span>{{else}}<span class="badge">offline · last seen {{ttStr .Node.LastSeen "ago" .Now "never"}}</span>{{end}}
+        {{if .Node.Online}}<span class="badge ok">online</span>{{else}}<span class="badge">offline · last seen {{ttStr .Node.LastSeen "clockago" .Now "never"}}</span>{{end}}
         {{if .Node.IsEphemeral}}<span class="badge info">ephemeral</span>{{end}}
-        {{if .Node.IsExpired .Now}}<span class="badge danger">expired</span>{{end}}
+        {{if .Node.IsExpired .Now}}<span class="badge danger">expired</span>{{else if expiresWithinWeek .Node .Now}}<span class="badge warn">expires {{ttStr .Node.Expiry "in" .Now ""}}</span>{{end}}
+        {{if .Node.IsExpired .Now}}<p class="small">Its key expired: it is out of the mesh until it signs in again. <a href="{{.BasePath}}/keys?preset={{if .Node.IsTagged}}server{{else}}family{{if .Node.User}}&amp;user={{.Node.User.ID}}{{end}}{{end}}#create">Send it a new key</a>, or disable its expiry below to bring it back as it is.</p>
+        {{else if not .Node.Online}}<p class="small muted">It comes back by itself when the device is on and has a network.</p>{{end}}
       </dd>
       <dt>IP addresses</dt>
       <dd>
         {{range .Node.IPAddresses}}
-        <div class="ip-chip"><span>{{.}}</span> <button type="button" class="copy-btn" data-copy="{{.}}">Copy</button></div>
+        <div class="ip-chip"><span>{{.}}</span> <button type="button" class="copy-btn" data-copy="{{.}}" aria-label="Copy address {{.}}">Copy</button></div>
         {{else}}—{{end}}
       </dd>
       <dt>Created</dt>
@@ -46,24 +48,42 @@
   </section>
 
   <section class="panel">
-    <h2>Rename &amp; tags</h2>
-    <p class="small muted">The name is the device's address in MagicDNS. Tags make it a device of the policy instead of a person's (servers, shared machines); the policy grants access by tag.</p>
+    <h2>Name{{if .Node.IsTagged}} &amp; tags{{end}}</h2>
     <form class="form-row" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/rename">
       <label class="field">Given name
-        <input type="text" name="name" value="{{.Node.DisplayName}}" required>
+        <input type="text" name="name" value="{{.Node.DisplayName}}" autocomplete="off" required aria-describedby="rename-hint">
+        <span class="small muted" id="rename-hint">Its address in MagicDNS{{with .BaseDomain}} (<code>{{$.Node.DisplayName}}.{{.}}</code>){{end}}: lowercase letters, digits and hyphens, up to 63 characters. Other devices reach it under the new name at once.</span>
       </label>
       <button class="secondary" type="submit">Rename</button>
     </form>
 
+    {{if .Node.IsTagged}}
     <form class="form-stack" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/tags">
       <label class="field">ACL tags
-        <input type="text" name="tags" value="{{.TagsText}}" placeholder="tag:server, tag:host-web">
-        <span class="small muted">Comma or space separated. A tagged device keeps at least one.</span>
+        <input type="text" name="tags" value="{{.TagsText}}" autocomplete="off" aria-describedby="tags-hint">
+        <span class="small muted" id="tags-hint">The policy grants access by tag. Comma or space separated; a tagged device keeps at least one.</span>
       </label>
       <div class="actions">
         <button class="secondary" type="submit">Save tags</button>
       </div>
     </form>
+    {{else}}
+    <details class="convert">
+      <summary>Convert to a tagged device…</summary>
+      <div class="notice warn">
+        <p>Tagging hands {{.Node.DisplayName}} from {{if .Node.User}}{{.Node.User.Name}}{{else}}its user{{end}} to the policy's tags: the rules for {{if .Node.User}}{{.Node.User.Name}}{{else}}that user{{end}} no longer apply to it, and it cannot be given back to a person without registering it again. For servers and shared machines, not for someone's own device.</p>
+      </div>
+      <form class="form-stack" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/tags" data-confirm="Convert {{.Node.DisplayName}} to a tagged device? It stops being {{if .Node.User}}{{.Node.User.Name}}'s{{else}}a person's{{end}} device.">
+        <label class="field">Tags for it
+          <input type="text" name="tags" autocomplete="off" required aria-describedby="convert-hint">
+          <span class="small muted" id="convert-hint">For example <code>tag:server</code>; comma or space separated.</span>
+        </label>
+        <div class="actions">
+          <button class="danger" type="submit">Convert to a tagged device</button>
+        </div>
+      </form>
+    </details>
+    {{end}}
 
     <h3>Key expiry</h3>
     <p class="small muted">A device signs in again when its key expires. Disabling expiry keeps it signed in for good (servers); a lost or stolen device with expiry disabled stays in the mesh until you expire or remove it.</p>
@@ -86,16 +106,20 @@
   <p class="small muted">A device can offer to reach a network behind it (a subnet route) or to carry all internet traffic for others (an exit node). Nothing goes through it until you approve the route here.</p>
   {{if .Routes}}
   <form class="form-stack" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/routes">
-    <div class="table-wrap">
+    <div class="table-wrap stack">
       <table>
-        <thead><tr><th>Approve</th><th>Route</th><th>Type</th><th>State</th></tr></thead>
+        <thead><tr><th>Approve</th><th>Type</th><th>State</th></tr></thead>
         <tbody>
         {{range .Routes}}
         <tr>
-          <td><input type="checkbox" name="routes" value="{{.Value}}" aria-label="Approve {{.Prefix}}" {{if .Approved}}checked{{end}}></td>
-          <td><code>{{.Prefix}}</code></td>
-          <td>{{if .ExitNode}}<span class="badge info">Exit node</span>{{else}}<span class="badge">Subnet</span>{{end}}</td>
-          <td>
+          <td class="title">
+            <label class="check toggle">
+              <input type="checkbox" name="routes" value="{{.Value}}" {{if .Approved}}checked{{end}}>
+              {{if .ExitNode}}<span>Use as exit node <code class="muted">{{.Prefix}}</code></span>{{else}}<span>Approve <code>{{.Prefix}}</code></span>{{end}}
+            </label>
+          </td>
+          <td data-label="Type">{{if .ExitNode}}<span class="badge info">Exit node</span>{{else}}<span class="badge">Subnet</span>{{end}}</td>
+          <td data-label="State">
             {{if .Approved}}<span class="badge ok">approved</span>{{else}}<span class="badge warn">pending</span>{{end}}
             {{if not .Available}}<span class="badge">not advertised</span>{{end}}
           </td>

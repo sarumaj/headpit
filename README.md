@@ -12,9 +12,13 @@ first-class support for Tailscale SSH check approvals and temporary root grants.
   Headscale's `server_url` from `headscale.config_file`, else `public_url`.
 - **Explained as it goes:** each page says in a sentence or two what it is for (tags, routes,
   ephemeral and reusable keys, the policy, SSH checks).
-- **Overview:** live online/offline node counts, urgent pending Tailscale SSH approval banner,
-  active temporary root grants, a one-click 1-hour ephemeral pre-auth key, and active
-  temporary/offline device lists.
+- **Overview:** waiting Tailscale SSH requests first, live online/offline node counts, a "Needs
+  attention" list (devices whose key expired or expires within a week, with a new key one click
+  away; reusable keys and API keys running out, headpit's own first), active temporary root
+  grants, a one-click 1-hour ephemeral pre-auth key, and active temporary and offline devices
+  (with their owner and what brings them back).
+- **On a phone:** every list turns into cards with labelled fields, the menu is one row that
+  scrolls, and buttons and links are at least 44 pixels high.
 - **SSH approvals & root grants (`/ssh`, `/approve/<id>`):**
   - Parses Headscale's `SSH check pending` log lines and polls live every 3 seconds: a new
     request shows up on an open overview or SSH page in place, without a reload (a key shown
@@ -29,10 +33,12 @@ first-class support for Tailscale SSH check approvals and temporary root grants.
   - Approve or refuse sessions via Headscale's `/api/v1/auth/approve` and `/api/v1/auth/reject`
     endpoints, or inspect any `hskey-authreq-...` ID directly.
   - Optional time-bounded root grant files for a policy generator ([below](#root-grants)).
-- **Nodes (`/nodes`, `/nodes/<id>`):** filter by online/offline/servers/ephemeral/pending routes,
-  instant search, register devices (`hskey-authreq-...` or `mkey:...`), rename, edit ACL tags,
-  approve subnet and exit routes, expire or disable expiry, and delete nodes. Expiring a server
-  or a device that never expires asks for its name typed; removal sits in a danger zone.
+- **Nodes (`/nodes`, `/nodes/<id>`):** filter by online/offline/servers/exit nodes/ephemeral/
+  pending routes, sort by last seen or key expiry, instant search, register devices
+  (`hskey-authreq-...` or `mkey:...`), rename, edit ACL tags (a person's device is converted
+  to a tagged one only on purpose), approve subnet and exit routes, expire or disable expiry,
+  and delete nodes. Expiring a server or a device that never expires asks for its name typed;
+  removal sits in a danger zone.
 - **Users (`/users`):** list with node counts, create, rename, and delete users.
 - **Keys (`/keys`):** create, expire, and delete pre-auth keys (ephemeral, reusable, ACL tags) and
   API keys, showing newly generated secrets exactly once. The form starts as a family device's

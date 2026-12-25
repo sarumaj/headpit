@@ -260,3 +260,50 @@ database:
 		t.Errorf("private_key_path should remain visible:\n%s", sc.RedactedYAML)
 	}
 }
+
+func TestNodeExpiryAndExitHelpers(t *testing.T) {
+	now := time.Date(2026, 12, 6, 20, 30, 0, 0, time.UTC)
+	soon := Node{Expiry: now.Add(3 * 24 * time.Hour).Format(time.RFC3339)}
+	if !soon.ExpiresWithin(now, 7*24*time.Hour) || soon.ExpiresWithin(now, 24*time.Hour) {
+		t.Error("ExpiresWithin around three days")
+	}
+	expired := Node{Expiry: now.Add(-time.Hour).Format(time.RFC3339)}
+	if expired.ExpiresWithin(now, 7*24*time.Hour) {
+		t.Error("an expired node does not expire within a week")
+	}
+	if _, ok := (Node{Expiry: "0001-01-01T00:00:00Z"}).ExpiryTime(); ok {
+		t.Error("the zero expiry is no expiry")
+	}
+	exit := Node{AvailableRoutes: []string{ExitRouteV4, ExitRouteV6}, ApprovedRoutes: []string{ExitRouteV6}}
+	if !exit.IsExitNode() || !exit.OffersExitNode() || (Node{}).IsExitNode() {
+		t.Error("exit node helpers")
+	}
+}
+
+func TestReadServerConfigEphemeralTimeout(t *testing.T) {
+	for _, tc := range []struct{ yaml, want string }{
+		{"ephemeral_node_inactivity_timeout: 30m\n", "30m"},
+		{"node:\n  ephemeral:\n    inactivity_timeout: 5m\n", "5m"},
+	} {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte(tc.yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sc, err := ReadServerConfig(path)
+		if err != nil || sc.EphemeralTimeout != tc.want {
+			t.Errorf("%q: EphemeralTimeout %q, %v; want %q", tc.yaml, sc.EphemeralTimeout, err, tc.want)
+		}
+	}
+}
+
+func TestUsesAPIKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api_key")
+	if err := os.WriteFile(path, []byte("hskey-api-Xa81-secretpart\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := NewClient("http://headscale.test", path, time.Second)
+	if !c.UsesAPIKey("hskey-api-Xa81") || c.UsesAPIKey("hskey-api-Other") || c.UsesAPIKey("") ||
+		c.UsesAPIKey("hskey-api-Xa") || c.UsesAPIKey("hskey-api-Xa81-secret") {
+		t.Error("UsesAPIKey")
+	}
+}

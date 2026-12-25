@@ -3,6 +3,7 @@
 package headscale
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"strings"
@@ -64,6 +65,9 @@ type rawHeadscaleConfig struct {
 			InactivityTimeout string `yaml:"inactivity_timeout"`
 		} `yaml:"ephemeral"`
 	} `yaml:"node"`
+	// Headscale's own key for the ephemeral timeout, at the top level; node.ephemeral is
+	// read too, for configurations that nest it.
+	EphemeralNodeInactivityTimeout string `yaml:"ephemeral_node_inactivity_timeout"`
 }
 
 // ReadServerConfig parses Headscale's config.yaml into a summary and a redacted YAML copy.
@@ -100,7 +104,7 @@ func ReadServerConfig(path string) (ServerConfig, error) {
 		PolicyPath:       raw.Policy.Path,
 		DatabaseType:     raw.Database.Type,
 		NodeExpiry:       raw.Node.Expiry,
-		EphemeralTimeout: raw.Node.Ephemeral.InactivityTimeout,
+		EphemeralTimeout: cmp.Or(raw.EphemeralNodeInactivityTimeout, raw.Node.Ephemeral.InactivityTimeout),
 		RedactedYAML:     string(redacted),
 	}, nil
 }

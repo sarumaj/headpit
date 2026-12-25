@@ -255,8 +255,9 @@ textarea.code-editor {
   width: 100%; min-height: 22rem; resize: vertical; tab-size: 2;
 }
 .form-row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: flex-end; }
-.form-row > label.field { flex: 1 1 12rem; }
-.form-row > button, .form-row > .check { flex: 0 0 auto; }
+.form-row > label.field, .form-row > fieldset.plain > label.field { flex: 1 1 12rem; }
+.form-row > button, .form-row > .check,
+.form-row > fieldset.plain > button, .form-row > fieldset.plain > .check { flex: 0 0 auto; }
 .form-stack { display: grid; gap: 0.85rem; }
 
 pre.code-view {
@@ -272,22 +273,51 @@ details summary { cursor: pointer; font-weight: 600; color: var(--ink); }
 
 @media (max-width: 720px) {
   .kv { grid-template-columns: 1fr; }
-  .user { margin-left: 0; }
   .page-head .actions, .page-head input[type="search"] { width: 100%; }
 
-  /* Tables of decisions become cards on a phone, the buttons in reach without scrolling. */
+  /* The nav is one row that scrolls sideways; who is signed in moves to the footer. */
+  .topbar { flex-wrap: nowrap; gap: 0.75rem; padding: 0.6rem 1rem; }
+  .brand span { display: none; }
+  .nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; flex: 1 1 auto; min-width: 0; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { white-space: nowrap; }
+  .user { display: none; }
+  .page { padding: 0.4rem 1rem 3rem; gap: 1.1rem; }
+  .panel { padding: 1rem; }
+
+  /* Touch targets of at least 44 px. */
+  .nav a, .chip, .button, button, summary, input[type="text"], input[type="email"],
+  input[type="number"], input[type="search"], select, .footer a {
+    min-height: 44px;
+  }
+  .nav a, .chip, .footer a { display: inline-flex; align-items: center; }
+  .copy-btn { min-width: 44px; justify-content: center; }
+  .panel-head > a, .stack td a { display: inline-flex; align-items: center; min-height: 44px; }
+  label.check { min-height: 44px; }
+  label.check input { width: 1.3rem; height: 1.3rem; }
+
+  /* Tables become cards on a phone: the first cell is the title, the others are labelled,
+     the actions come last, nothing is cut off on the right. */
   .table-wrap.stack { overflow: visible; }
   .stack table, .stack tbody, .stack tr, .stack td { display: block; }
-  .stack thead { display: none; }
-  .stack tr { padding: 0.7rem 0; border-bottom: 1px solid var(--line); }
+  /* Headers stay for screen readers; the cards label their fields themselves. */
+  .stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .stack tr { padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
   .stack tr:last-child { border-bottom: 0; }
-  .stack td { border: 0; padding: 0.15rem 0; }
+  .stack td { border: 0; padding: 0.18rem 0; overflow-wrap: anywhere; }
+  .stack td.title { font-size: 1.02rem; padding-bottom: 0.35rem; }
   .stack td[data-label]::before {
-    content: attr(data-label); display: inline-block; min-width: 8.5rem;
+    content: attr(data-label); display: inline-block; min-width: 7.5rem;
     color: var(--muted); font-size: 0.8rem;
   }
-  .stack td.decision { padding-top: 0.55rem; }
+  .stack td.actions, .stack td.decision {
+    display: flex; flex-wrap: wrap; gap: 0.5rem; padding-top: 0.55rem; white-space: normal;
+  }
+  .stack td.actions > form + form, .stack td.actions > details + form { margin-left: 0; }
   .stack td.decision button { padding: 0.5rem 1.1rem; font-size: 0.95rem; }
+  .stack .ip-chip { margin-right: 0.4rem; }
+  .stack td[data-label] > .tag-list { display: inline-flex; vertical-align: middle; }
+  .stack tr.empty td { padding: 0.4rem 0; }
 }
 
 /* Numbered steps of the connection guide. */
@@ -319,3 +349,23 @@ tr.ended td:last-child { text-decoration: none; }
 .danger-zone { border-color: var(--danger-soft); }
 .danger-zone h2 { color: var(--danger); }
 .danger-zone > .form-stack + .form-stack { border-top: 1px solid var(--line); padding-top: 0.95rem; }
+
+/* A fieldset that only groups (to disable a form at once) and is not seen. */
+fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; display: contents; }
+
+.attention { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.attention li { display: flex; gap: 0.6rem; align-items: baseline; }
+
+/* The connection guide folds away once devices have joined. */
+details.connect > summary { list-style: none; cursor: pointer; justify-content: flex-start; }
+details.connect > summary::-webkit-details-marker { display: none; }
+details.connect > summary::after { margin-left: auto; content: "Show"; color: var(--accent); font-size: 0.86rem; font-weight: 600; }
+details.connect[open] > summary::after { content: "Hide"; }
+details.connect[open] > summary { margin-bottom: 0.2rem; }
+
+/* Route toggles: the whole label is the target. */
+label.check.toggle { padding: 0.35rem 0; min-height: 44px; }
+label.check.toggle input { width: 1.25rem; height: 1.25rem; flex: none; }
+
+details.convert > summary { color: var(--accent); }
+.kv .badge, .stack .badge { white-space: normal; }
