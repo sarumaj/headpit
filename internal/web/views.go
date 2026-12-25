@@ -258,8 +258,17 @@ func humanDuration(d time.Duration) string {
 	case d < time.Hour:
 		return fmt.Sprintf("%dm", int(d.Minutes()))
 	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
+		// Hours and minutes: whole hours alone read 1 h 59 min as "1h", an hour short.
+		h, m := int(d.Hours()), int(d.Minutes())%60
+		if m == 0 {
+			return fmt.Sprintf("%dh", h)
+		}
+		return fmt.Sprintf("%dh %dm", h, m)
 	default:
-		return fmt.Sprintf("%dd", int(d.Hours()/24))
+		days, h := int(d.Hours()/24), int(d.Hours())%24
+		if h == 0 || days >= 7 {
+			return fmt.Sprintf("%dd", days)
+		}
+		return fmt.Sprintf("%dd %dh", days, h)
 	}
 }
