@@ -51,6 +51,8 @@ type Flash struct {
 	Command string
 	// ShareText is the secret with what a phone needs (the server), to send to it.
 	ShareText string
+	// QR is ShareText as a QR code (inline SVG), for a phone's camera.
+	QR template.HTML
 	// Detail is a second sentence: what happens now, how to undo it.
 	Detail string
 	// Links lead to the next steps (expire the device, revoke the grant).
@@ -500,6 +502,24 @@ func (s *Server) setFlashCommand(id, command string) {
 		f.Command = command
 		s.flashes[id] = f
 	}
+}
+
+// setFlashQR draws the share text of a flash that storeFlash made as a QR code; without one
+// (too long to encode) the flash keeps only the text.
+func (s *Server) setFlashQR(id string) {
+	s.flashMu.Lock()
+	defer s.flashMu.Unlock()
+	f, ok := s.flashes[id]
+	if !ok || f.ShareText == "" {
+		return
+	}
+	svg, err := qrSVG(f.ShareText, "QR code with the server address and the key")
+	if err != nil {
+		s.logger.Warn("key QR code", "err", err)
+		return
+	}
+	f.QR = svg
+	s.flashes[id] = f
 }
 
 func (s *Server) redirectToFlash(w http.ResponseWriter, r *http.Request, target, id string) {

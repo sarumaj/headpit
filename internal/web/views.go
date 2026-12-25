@@ -13,6 +13,7 @@ import (
 	"git.ciepiela.org/dawid/headpit/internal/grants"
 	"git.ciepiela.org/dawid/headpit/internal/headscale"
 	"git.ciepiela.org/dawid/headpit/internal/pending"
+	"git.ciepiela.org/dawid/headpit/internal/policy"
 )
 
 // BaseView holds common layout fields shared by every page.
@@ -252,7 +253,10 @@ type PolicyView struct {
 	ReadOnly  bool
 	Policy    string
 	UpdatedAt string
-	Now       time.Time
+	// Summary is the policy in words; SummaryError says why there is none.
+	Summary      *policy.Summary
+	SummaryError string
+	Now          time.Time
 }
 
 // SettingsView is the data model for templates/settings.html.

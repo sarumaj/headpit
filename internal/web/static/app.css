@@ -369,3 +369,8 @@ label.check.toggle input { width: 1.25rem; height: 1.25rem; flex: none; }
 
 details.convert > summary { color: var(--accent); }
 .kv .badge, .stack .badge { white-space: normal; }
+
+/* The key's QR code: dark on white whatever the theme, with room around it to scan. */
+.qr-box { margin: 0; display: grid; gap: 0.4rem; justify-items: start; }
+.qr { width: min(240px, 100%); height: auto; border-radius: 8px; background: #fff; }
+.plain-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.2rem; }

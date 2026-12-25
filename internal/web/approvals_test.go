@@ -203,6 +203,7 @@ func TestKeyFormDefaultsPresetsAndErrors(t *testing.T) {
 	for _, want := range []string{
 		"Created a one-time key (one device)", "Not ephemeral", "Valid until", "Copy this key now",
 		"Tailscale server: https://mesh.example.org", `<option value="1" selected>alice</option>`,
+		`<svg class="qr"`, `aria-label="QR code with the server address and the key"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("after creating, the page lacks %q", want)

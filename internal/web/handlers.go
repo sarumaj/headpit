@@ -19,6 +19,7 @@ import (
 	"git.ciepiela.org/dawid/headpit/internal/grants"
 	"git.ciepiela.org/dawid/headpit/internal/headscale"
 	"git.ciepiela.org/dawid/headpit/internal/pending"
+	"git.ciepiela.org/dawid/headpit/internal/policy"
 )
 
 var (
@@ -744,6 +745,7 @@ func (s *Server) handlePreAuthCreate(w http.ResponseWriter, r *http.Request) {
 		Form: map[string]string{"user": userID},
 	})
 	s.setFlashCommand(id, "tailscale up --login-server "+login+" --auth-key "+created.Key)
+	s.setFlashQR(id)
 	s.redirectToFlash(w, r, redirect, id)
 }
 
@@ -859,14 +861,38 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	mode := s.policyMode()
 	content, updatedAt, apiErr := s.readPolicy(r.Context())
+	var (
+		summary    *policy.Summary
+		summaryErr string
+	)
+	if strings.TrimSpace(content) != "" {
+		if pol, err := policy.Parse(content); err != nil {
+			summaryErr = err.Error()
+		} else {
+			// Without the devices the summary still explains the rules, naming none (nil:
+			// unknown, which the page says).
+			nodes, err := s.hs.ListNodes(r.Context(), "")
+			switch {
+			case err != nil:
+				nodes = nil
+			case nodes == nil:
+				nodes = []headscale.Node{}
+			}
+			sortNodes(nodes)
+			sum := policy.Summarize(pol, nodes)
+			summary = &sum
+		}
+	}
 	view := PolicyView{
-		BaseView:  s.baseView(r, "Policy", "policy", s.pending.List(now), s.grants.List(now)),
-		APIError:  apiErr,
-		Mode:      mode,
-		ReadOnly:  mode == "file",
-		Policy:    content,
-		UpdatedAt: updatedAt,
-		Now:       now,
+		Summary:      summary,
+		SummaryError: summaryErr,
+		BaseView:     s.baseView(r, "Policy", "policy", s.pending.List(now), s.grants.List(now)),
+		APIError:     apiErr,
+		Mode:         mode,
+		ReadOnly:     mode == "file",
+		Policy:       content,
+		UpdatedAt:    updatedAt,
+		Now:          now,
 	}
 	s.render(w, "policy.html", view)
 }

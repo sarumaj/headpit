@@ -34,6 +34,8 @@ type fakeHeadscale struct {
 	failUsers bool
 	// failKeys makes the pre-auth key list fail.
 	failKeys bool
+	// policy is what Headscale returns as its policy (empty: {"acls":[]}).
+	policy string
 	// laptopExpiry is laptop-alice's key expiry (RFC 3339; empty: never).
 	laptopExpiry string
 	// calls records every request but the reads, as "METHOD /path" with the body's JSON.
@@ -169,7 +171,11 @@ func newTestServer(t *testing.T, policyMode string) (*Server, *fakeHeadscale) {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/apikey":
 			_ = json.NewEncoder(w).Encode(map[string]any{"apiKey": "hskey-api-created-secret"})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/policy":
-			_ = json.NewEncoder(w).Encode(map[string]any{"policy": `{"acls":[]}`})
+			pol := fake.policy
+			if pol == "" {
+				pol = `{"acls":[]}`
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"policy": pol})
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/policy":
 			var b map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&b)
