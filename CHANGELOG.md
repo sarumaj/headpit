@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-26
+
+### Fixed
+
+- layout after an upgrade, aligned forms and a footer at the bottom
+
 ## 0.5.0 - 2026-12-25
 
 ### Added
