@@ -49,12 +49,14 @@
 
   <section class="panel">
     <h2>Name{{if .Node.IsTagged}} &amp; tags{{end}}</h2>
-    <form class="form-row" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/rename">
-      <label class="field">Given name
-        <input type="text" name="name" value="{{.Node.DisplayName}}" autocomplete="off" required aria-describedby="rename-hint">
-        <span class="small muted" id="rename-hint">Its address in MagicDNS{{with .BaseDomain}} (<code>{{$.Node.DisplayName}}.{{.}}</code>){{end}}: lowercase letters, digits and hyphens, up to 63 characters. Other devices reach it under the new name at once.</span>
-      </label>
-      <button class="secondary" type="submit">Rename</button>
+    <form class="form-stack tight" method="post" action="{{.BasePath}}/nodes/{{.Node.ID}}/rename">
+      <div class="form-row">
+        <label class="field">Given name
+          <input type="text" name="name" value="{{.Node.DisplayName}}" autocomplete="off" required aria-describedby="rename-hint">
+        </label>
+        <button class="secondary" type="submit">Rename</button>
+      </div>
+      <span class="small muted" id="rename-hint">Its address in MagicDNS{{with .BaseDomain}} (<code>{{$.Node.DisplayName}}.{{.}}</code>){{end}}: lowercase letters, digits and hyphens, up to 63 characters. Other devices reach it under the new name at once.</span>
     </form>
 
     {{if .Node.IsTagged}}

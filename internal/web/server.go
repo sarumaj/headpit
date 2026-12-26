@@ -6,6 +6,7 @@ package web
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -34,6 +35,19 @@ var templateFS embed.FS
 
 //go:embed static/*
 var staticFS embed.FS
+
+// assetVersion returns a short hash of the embedded static file name, for its URL
+// (app.css?v=<hash>): a release with a changed stylesheet or script links a new URL, so no
+// browser or proxy keeps applying the previous release's copy (cached for an hour) to the
+// new pages.
+func assetVersion(name string) string {
+	data, err := staticFS.ReadFile("static/" + name)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:6])
+}
 
 const (
 	cspHeader = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +

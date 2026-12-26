@@ -58,7 +58,9 @@ body {
   background: linear-gradient(180deg, var(--accent-soft), transparent 260px), var(--bg);
   color: var(--ink);
   font: 15px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  min-height: 100vh;
+  /* Sticky footer: the page grows, so the footer sits at the bottom of a short page. */
+  min-height: 100vh; min-height: 100dvh;
+  display: flex; flex-direction: column;
 }
 
 a { color: var(--accent); text-underline-offset: 2px; }
@@ -89,7 +91,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.88em; }
 
 /* Topbar */
 .topbar {
-  display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;
+  width: 100%; display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;
   max-width: 1220px; margin: 0 auto; padding: 0.9rem 1.25rem;
 }
 .brand {
@@ -126,7 +128,10 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.88em; }
 .count.danger { background: var(--danger); color: #fff; }
 
 /* Layout */
-.page { max-width: 1220px; margin: 0 auto; padding: 0.4rem 1.25rem 4rem; display: grid; gap: 1.35rem; }
+.page {
+  flex: 1 0 auto; width: 100%; max-width: 1220px; margin: 0 auto; padding: 0.4rem 1.25rem 3rem;
+  display: grid; gap: 1.35rem; align-content: start;
+}
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .page-head p { margin-top: 0.25rem; }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.25rem; align-items: start; }
@@ -183,6 +188,9 @@ form.inline { display: inline; }
 /* In a table cell the action row stays a cell: a flex <td> leaves the table's grid. */
 td.actions { display: table-cell; white-space: nowrap; }
 td.actions > form + form, td.actions > details + form { margin-left: 0.35rem; }
+td.actions > details { display: inline-block; vertical-align: middle; }
+td.actions > details[open] { display: block; margin-bottom: 0.4rem; }
+td.actions > details[open] > form { margin-top: 0.4rem; white-space: normal; }
 
 /* Badges & status dots */
 .badge {
@@ -234,14 +242,15 @@ tr:last-child td { border-bottom: 0; }
 .copy-btn:hover { color: var(--ink); border-color: var(--accent); filter: none; }
 
 /* Key-value metadata */
-.kv { display: grid; grid-template-columns: minmax(9rem, 13rem) 1fr; gap: 0.45rem 1rem; margin: 0; }
+.kv { display: grid; grid-template-columns: minmax(9rem, 13rem) 1fr; gap: 0.45rem 1rem; margin: 0; align-items: baseline; }
 .kv dt { color: var(--muted); font-size: 0.88rem; }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
 
 /* Forms */
 label.field { display: grid; gap: 0.3rem; font-weight: 600; font-size: 0.9rem; }
 label.field .small { font-weight: 400; }
-label.check { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 500; cursor: pointer; }
+label.check { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 500; cursor: pointer; }
+label.check input { margin: 0; flex: none; }
 input[type="text"], input[type="email"], input[type="number"], input[type="search"], select, textarea {
   font: inherit; padding: 0.46rem 0.68rem; border-radius: 8px;
   border: 1px solid var(--line); background: var(--bg); color: var(--ink); min-width: 0;
@@ -254,11 +263,26 @@ textarea.code-editor {
   font-family: var(--mono); font-size: 0.86rem; line-height: 1.5;
   width: 100%; min-height: 22rem; resize: vertical; tab-size: 2;
 }
+/* A row of fields with its button: the controls and the button share one bottom line (the
+   labels above them may wrap); on a narrow screen the fields take the whole width. A hint
+   goes below the row, not inside a label, or it would lift the controls. */
 .form-row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: flex-end; }
 .form-row > label.field, .form-row > fieldset.plain > label.field { flex: 1 1 12rem; }
 .form-row > button, .form-row > .check,
-.form-row > fieldset.plain > button, .form-row > fieldset.plain > .check { flex: 0 0 auto; }
+.form-row > fieldset.plain > button, .form-row > fieldset.plain > .check {
+  flex: 0 0 auto; min-height: 2.5rem; justify-content: center;
+}
+/* Fields in columns of equal width, aligned at the top: a hint under one control does not
+   move the others. */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.75rem; align-items: start; }
+.form-grid label.field .small { line-height: 1.35; }
+/* The custom lifetime only with "Custom…" chosen, before the script runs and without it (the
+   script also sets hidden and required). */
+.form-grid:has(select[data-custom-toggle] option[value="custom"]:not(:checked)) > #expires-custom { display: none; }
+.form-actions { gap: 0.6rem 1.25rem; }
+.form-actions > button { min-height: 2.5rem; }
 .form-stack { display: grid; gap: 0.85rem; }
+.form-stack.tight { gap: 0.4rem; }
 
 pre.code-view {
   margin: 0; padding: 0.9rem 1rem; border-radius: 8px; background: var(--bg);
@@ -267,12 +291,18 @@ pre.code-view {
 
 details summary { cursor: pointer; font-weight: 600; color: var(--ink); }
 .footer {
-  max-width: 1220px; margin: 0 auto; padding: 0 1.25rem 2rem;
+  width: 100%; max-width: 1220px; margin: 0 auto; padding: 0 1.25rem 2rem;
   color: var(--muted); font-size: 0.82rem; display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
 }
 
 @media (max-width: 720px) {
   .kv { grid-template-columns: 1fr; }
+  .form-row > label.field, .form-row > fieldset.plain > label.field { flex-basis: 100%; }
+  .form-row > button, .form-row > fieldset.plain > button { flex-basis: 100%; }
+  .form-actions > button { width: 100%; justify-content: center; }
+  .form-row > button, .form-row > .check, .form-row > fieldset.plain > button,
+  .form-row > fieldset.plain > .check, .form-actions > button { min-height: 44px; }
+  .stack td.actions > details > summary { line-height: 44px; }
   .page-head .actions, .page-head input[type="search"] { width: 100%; }
 
   /* The nav is one row that scrolls sideways; who is signed in moves to the footer. */

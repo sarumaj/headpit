@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · headpit</title>
 <link rel="icon" href="{{.BasePath}}/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="{{.BasePath}}/static/app.css">
-<script src="{{.BasePath}}/static/app.js" defer></script>
+<link rel="stylesheet" href="{{.BasePath}}/static/app.css?v={{asset "app.css"}}">
+<script src="{{.BasePath}}/static/app.js?v={{asset "app.js"}}" defer></script>
 </head>
 <body data-base-path="{{.BasePath}}" data-live="{{.Nav}}" data-pending-ids="{{.PendingIDs}}">
 <a class="skip" href="#main">Skip to content</a>
