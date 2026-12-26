@@ -23,8 +23,8 @@
   </nav>
   {{if .UsersFailed}}<p class="notice warn small">The user list could not be loaded, so no key can be made now.</p>{{end}}
   <form class="form-stack" method="post" action="{{.BasePath}}/keys/preauth/create">
-    <fieldset class="plain stack-fields" {{if .UsersFailed}}disabled{{end}}>
-    <div class="form-row">
+    <fieldset class="plain" {{if .UsersFailed}}disabled{{end}}>
+    <div class="form-grid">
       <label class="field">User
         <select name="user">
           <option value="">(none: a tagged device)</option>
@@ -43,13 +43,13 @@
       </label>
       <label class="field" id="expires-custom">Custom lifetime
         <input type="text" name="expires_custom" value="{{.Form.Custom}}" data-required-when-shown placeholder="e.g. 3d, 2w, 12 hours" autocomplete="off">
-        <span class="small muted">Used with “Custom…”: minutes (m), hours (h), days (d) or weeks (w).</span>
+        <span class="small muted">Minutes (m), hours (h), days (d) or weeks (w).</span>
       </label>
       <label class="field">ACL tags (optional)
         <input type="text" name="acl_tags" value="{{.Form.Tags}}" placeholder="tag:server" autocomplete="off">
       </label>
     </div>
-    <div class="actions">
+    <div class="actions form-actions">
       <label class="check"><input type="checkbox" name="reusable" value="1" {{if .Form.Reusable}}checked{{end}}> Reusable: more than one device may join with it</label>
       <label class="check"><input type="checkbox" name="ephemeral" value="1" {{if .Form.Ephemeral}}checked{{end}}> Ephemeral: remove the device soon after it goes offline</label>
       <button type="submit">Create pre-auth key</button>

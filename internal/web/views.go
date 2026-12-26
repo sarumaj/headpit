@@ -272,7 +272,9 @@ type SettingsView struct {
 }
 
 func (s *Server) templateFuncs() template.FuncMap {
+	assets := map[string]string{"app.css": assetVersion("app.css"), "app.js": assetVersion("app.js")}
 	return template.FuncMap{
+		"asset": func(name string) string { return assets[name] },
 		"initial": func(name string) string {
 			name = strings.TrimSpace(name)
 			if name == "" {
